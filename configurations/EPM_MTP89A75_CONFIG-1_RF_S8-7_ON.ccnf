@@ -1,0 +1,212 @@
+{
+    "author": "MTOMA",
+    "channels": [
+        {
+            "category": "Battery",
+            "color": "#1c91e2",
+            "description": "",
+            "disabled": "false",
+            "index": 0,
+            "name": "EPM_CH1_VBATT",
+            "resistor_value": 0.001,
+            "type": "SPM"
+        },
+        {
+            "category": "VPH",
+            "color": "#6ac6ff",
+            "description": "",
+            "disabled": "false",
+            "index": 1,
+            "name": "EPM_CH2_VPH_PWR",
+            "resistor_value": 0.001,
+            "type": "SPM"
+        },
+        {
+            "category": "MSM Core PDN",
+            "color": "#bde958",
+            "description": "",
+            "disabled": "false",
+            "index": 2,
+            "name": "EPM_CH3_MSM_QLINK_VREG_S6G_0P712",
+            "resistor_value": 0.003,
+            "type": "SPM"
+        },
+        {
+            "category": "MSM Core PDN",
+            "color": "#bde958",
+            "description": "",
+            "disabled": "false",
+            "index": 3,
+            "name": "EPM_CH4_SDR_CX_VREG_S3C_1P052",
+            "resistor_value": 0.003,
+            "type": "SPM"
+        },
+        {
+            "category": "VPH",
+            "color": "#3acdcb",
+            "description": "",
+            "disabled": "false",
+            "index": 4,
+            "name": "EPM_CH5_VPH_FWL",
+            "resistor_value": 0.003,
+            "type": "SPM"
+        },
+        {
+            "category": "MSM Core PDN",
+            "color": "#2c7a79",
+            "description": "",
+            "disabled": "false",
+            "index": 5,
+            "name": "EPM_CH6_SDR_ALM_VREG_S2:4D_0P712",
+            "resistor_value": 0.001,
+            "type": "SPM"
+        },
+        {
+            "category": "MSM Core PDN",
+            "color": "#6a9212",
+            "description": "",
+            "disabled": "false",
+            "index": 6,
+            "name": "EPM_CH7_SDR_AM_VREG_S5:8D_0P712",
+            "resistor_value": 0.001,
+            "type": "SPM"
+        },
+        {
+            "category": "MSM Core PDN",
+            "color": "#004a4a",
+            "description": "",
+            "disabled": "false",
+            "index": 7,
+            "name": "EPM_CH8_VREG_S9D_0P752",
+            "resistor_value": 0.003,
+            "type": "SPM"
+        },
+        {
+            "category": "MSM Core PDN",
+            "color": "#295800",
+            "description": "",
+            "disabled": "false",
+            "index": 8,
+            "name": "EPM_CH9_VREG_S10D_0P752",
+            "resistor_value": 0.003,
+            "type": "SPM"
+        },
+        {
+            "category": "MSM Core PDN",
+            "color": "#47abff",
+            "description": "",
+            "disabled": "false",
+            "index": 9,
+            "name": "EPM_CH10_SDR_QPHY_VREG_L2K_0P875",
+            "resistor_value": 0.01,
+            "type": "SPM"
+        },
+        {
+            "category": "MSM Core PDN",
+            "color": "#9fcc3b",
+            "description": "",
+            "disabled": "false",
+            "index": 10,
+            "name": "EPM_CH11_WLAN_CX_VREG_S1J_0P865 (WLAN)",
+            "resistor_value": 0.002,
+            "type": "SPM"
+        },
+        {
+            "category": "MSM Core PDN",
+            "color": "#109e9c",
+            "description": "",
+            "disabled": "false",
+            "index": 11,
+            "name": "EPM_CH12_WLAN_BOB1_VREG_S10:9F_0P712",
+            "resistor_value": 0.003,
+            "type": "SPM"
+        },
+        {
+            "category": "MSM Core PDN",
+            "color": "#005daa",
+            "description": "",
+            "disabled": "false",
+            "index": 12,
+            "name": "EPM_CH13_VREG_S7:8F_0P712",
+            "resistor_value": 0.003,
+            "type": "SPM"
+        },
+        {
+            "category": "MSM Core PDN",
+            "color": "#00ff00",
+            "description": "",
+            "disabled": "false",
+            "index": 13,
+            "name": "EPM_CH14_VREG_S10:5G_0P712",
+            "resistor_value": 0.003,
+            "type": "SPM"
+        },
+        {
+            "category": "MSM DDR PDN",
+            "color": "#046262",
+            "description": "",
+            "disabled": "false",
+            "index": 14,
+            "name": "EPM_CH15_SDR_AH_VREG_S2C_0P5",
+            "resistor_value": 0.003,
+            "type": "SPM"
+        },
+        {
+            "category": "MSM Core PDN",
+            "color": "#002f75",
+            "description": "",
+            "disabled": "false",
+            "index": 15,
+            "name": "EPM_CH16_VREG_L1D_0P752",
+            "resistor_value": 0.003,
+            "type": "SPM"
+        },
+        {
+            "category": "MSM Core PDN",
+            "color": "#003434",
+            "description": "",
+            "disabled": "false",
+            "index": 16,
+            "name": "EPM_CH17_VREG_S5F_0P712",
+            "resistor_value": 0.003,
+            "type": "SPM"
+        },
+        {
+            "category": "MSM DDR PDN",
+            "color": "#104100",
+            "description": "",
+            "disabled": "false",
+            "index": 17,
+            "name": "EPM_CH18_VPH_QET_VREG_L15B_1P8",
+            "resistor_value": 0.003,
+            "type": "SPM"
+        },
+        {
+            "category": "MSM DDR PDN",
+            "color": "#d4b217",
+            "description": "",
+            "disabled": "false",
+            "index": 18,
+            "name": "EPM_CH19_SDR_AL_VREG_S1C_0P9",
+            "resistor_value": 0.003,
+            "type": "SPM"
+        },
+        {
+            "category": "MSM Core PDN",
+            "color": "#917a13",
+            "description": "",
+            "disabled": "false",
+            "index": 19,
+            "name": "EPM_CH20_VREG_S10I_0P712",
+            "resistor_value": 0.003,
+            "type": "SPM"
+        }
+    ],
+    "creation_date": "Mon Nov 23 10:46:37 2026",
+    "description": "EPM HONU MTP89A75 ",
+    "epm_version": "QEPM 6.1.0",
+    "label": "MTP89A75_CONFIG-1_RF_S8-7_ON",
+    "modify_date": "Mon Nov 30 10:03:12 2026",
+    "spm_version": 2,
+    "target": "HONU"
+}
