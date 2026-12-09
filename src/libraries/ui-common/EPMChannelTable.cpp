@@ -110,9 +110,14 @@ void EPMChannelTable::populateChannels()
 	{
 		EPMChannel currentChannel;
 		EPMChannel voltageChannel;
-		EPMChannel powerChannel;
 
 		_epmProject->getChannelPair(channelIndex, currentChannel, voltageChannel);
+
+		// Power is derived from a current/voltage pair (P = I * V), keyed by the
+		// voltage channel like the recorded power blocks built by UDASFile.
+		EPMChannel powerChannel;
+		if (currentChannel.isNull() == false && voltageChannel.isNull() == false)
+			powerChannel = voltageChannel;
 
 		ColorSwatch* colorSwatch = new ColorSwatch;
 

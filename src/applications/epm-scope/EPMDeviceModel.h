@@ -12,6 +12,7 @@
 
 // PowerChart
 #include "CurrentChartLive.h"
+#include "PowerChartLive.h"
 #include "VoltageChartLive.h"
 
 // UILib
@@ -20,8 +21,11 @@
 // Qt
 #include <QGroupBox>
 #include <QHBoxLayout>
+#include <QHash>
 #include <QIcon>
+#include <QSet>
 #include <QTabWidget>
+#include <QVector>
 
 const QByteArray kTabIndex("TabIndex");
 
@@ -34,6 +38,7 @@ public:
 
 	void setCurrentChart(CurrentChartLive* currChart);
 	void setVoltageChart(VoltageChartLive* voltChart);
+	void setPowerChart(PowerChartLive* powerChart);
 
 	void updateDeviceModel();
 	quint8 deviceCount();
@@ -81,6 +86,10 @@ private:
 	QHBoxLayout* createLayout(QGroupBox *parent);
 	QWidget* createTable(QTabWidget *parent);
 
+	void resetPowerState();
+	void restoreForcedChannels();
+	void updatePower(quint32 channelType, quint32 channel, double value, quint32 timeStamp);
+
 	EPMDevices									_openDevices{Q_NULLPTR};
 	EPMDevices									_epmDevices;
 
@@ -99,6 +108,20 @@ private:
 
 	CurrentChartLive*							_currentChart{Q_NULLPTR};
 	VoltageChartLive*							_voltageChart{Q_NULLPTR};
+	PowerChartLive*								_powerChart{Q_NULLPTR};
+
+	// Power selection per channel table, keyed by the voltage channel hash of each pair
+	QHash<QWidget*, QSet<HashType>>				_powerSelections;
+
+	// Live power: current channel number -> paired voltage channel number
+	QHash<quint32, quint32>						_currentToVoltage;
+	QSet<quint32>								_powerVoltageChannels;
+	QVector<double>								_lastCurrent;		// mA, indexed by voltage channel number
+	QVector<double>								_lastVoltage;		// V, indexed by voltage channel number
+	QVector<quint8>								_pairFresh;			// bit 0: new current, bit 1: new voltage
+
+	// Channels switched on only so power could be computed; switched back off on stop
+	QList<EPMChannel>							_forcedChannels;
 };
 
 #endif // EPMDEVICEMODEL_H

@@ -20,6 +20,7 @@ qt_add_library(${LIBRARY_NAME} STATIC
     LineSeriesModel.cpp LineSeriesModel.h
     LineSeriesModelLive.cpp LineSeriesModelLive.h
     PowerChart.cpp PowerChart.h
+    PowerChartLive.cpp PowerChartLive.h
     PowerChart_global.h
     VoltageChart.cpp VoltageChart.h
     VoltageChartLive.cpp VoltageChartLive.h

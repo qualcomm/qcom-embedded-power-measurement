@@ -85,6 +85,77 @@ void EPMDeviceModel::setVoltageChart(VoltageChartLive *voltChart)
 	_voltageChart = voltChart;
 }
 
+void EPMDeviceModel::setPowerChart(PowerChartLive *powerChart)
+{
+	_powerChart = powerChart;
+}
+
+void EPMDeviceModel::resetPowerState()
+{
+	_currentToVoltage.clear();
+	_powerVoltageChannels.clear();
+	_lastCurrent.fill(0.0, MAX_NUM_ADC_CHANNELS);
+	_lastVoltage.fill(0.0, MAX_NUM_ADC_CHANNELS);
+	_pairFresh.fill(0, MAX_NUM_ADC_CHANNELS);
+}
+
+void EPMDeviceModel::restoreForcedChannels()
+{
+	for (auto& channel : _forcedChannels)
+	{
+		if (channel.isNull() == false)
+			channel->setActive(false);
+	}
+
+	_forcedChannels.clear();
+}
+
+void EPMDeviceModel::updatePower
+(
+	quint32 channelType,
+	quint32 channel,
+	double value,
+	quint32 timeStamp
+)
+{
+	if (_powerChart == Q_NULLPTR || _powerVoltageChannels.isEmpty())
+		return;
+
+	quint32 voltageChannel{0};
+
+	if (channelType == MICRO_EPM_CHANNEL_TYPE_CURRENT)
+	{
+		auto pair = _currentToVoltage.constFind(channel);
+		if (pair == _currentToVoltage.constEnd())
+			return;
+
+		voltageChannel = pair.value();
+		_lastCurrent[voltageChannel] = value;
+		_pairFresh[voltageChannel] |= 0x1;
+	}
+	else if (channelType == MICRO_EPM_CHANNEL_TYPE_VOLTAGE)
+	{
+		if (_powerVoltageChannels.contains(channel) == false)
+			return;
+
+		voltageChannel = channel;
+		_lastVoltage[voltageChannel] = value;
+		_pairFresh[voltageChannel] |= 0x2;
+	}
+	else
+	{
+		return;
+	}
+
+	// Current and voltage of a pair arrive as separate samples. Emit one power
+	// point once both have a fresh value: P(mW) = I(mA) * V(V).
+	if (_pairFresh[voltageChannel] == 0x3)
+	{
+		_pairFresh[voltageChannel] = 0;
+		_powerChart->logSample(voltageChannel, _lastCurrent[voltageChannel] * _lastVoltage[voltageChannel], timeStamp);
+	}
+}
+
 void EPMDeviceModel::updateDeviceModel()
 {
 	removeAllDevices();
@@ -273,7 +344,16 @@ QWidget* EPMDeviceModel::createTable(QTabWidget *parent)
 		QHBoxLayout* hl = new QHBoxLayout(wgt);
 
 		EPMChannelTable* ct = new EPMChannelTable(wgt);
-		ct->setColumns(EPMChannelTable::TypeColumnVisible | EPMChannelTable::CurrentColumnVisible | EPMChannelTable::VoltageColumnVisible);
+		ct->setColumns(EPMChannelTable::TypeColumnVisible | EPMChannelTable::CurrentColumnVisible |
+			EPMChannelTable::VoltageColumnVisible | EPMChannelTable::PowerColumnVisible);
+
+		connect(ct, &EPMChannelTable::powerCheckChanged, this, [this, wgt](bool newState, HashType channelHash, HashType)
+		{
+			if (newState)
+				_powerSelections[wgt].insert(channelHash);
+			else
+				_powerSelections[wgt].remove(channelHash);
+		});
 
 		EPMProject epmProject = EPMProject(new _EPMProject(_preferences));
 		epmProject->setPlatformPath(_preferences->platformPath());
@@ -431,6 +511,8 @@ void EPMDeviceModel::removeTableWidget(QWidget *wgt)
 {
 	if (_tableMap.contains(wgt) == true)
 		_tableMap.remove(wgt);
+
+	_powerSelections.remove(wgt);
 }
 
 void EPMDeviceModel::record(MicroEpmChannelData* channelData, quint32 sampleCount)
@@ -472,7 +554,10 @@ void EPMDeviceModel::record(MicroEpmChannelData* channelData, quint32 sampleCoun
 						quint32 channel = pSample->_channel;
 
 						if (channel < MAX_NUM_ADC_CHANNELS)
+						{
 							QEPMChartLive->logSample(channel, value, pSample->_timeStamp);
+							updatePower(pSample->_channelType, channel, value, pSample->_timeStamp);
+						}
 					}
 				}
 			}
@@ -497,6 +582,9 @@ void EPMDeviceModel::startRecord()
 
 	_recording = !_recording;
 
+	resetPowerState();
+	restoreForcedChannels();
+
 	const QString timeStamp = createFilenameTimeStamp();
 	QSet<QString> usedFolders;
 
@@ -518,6 +606,9 @@ void EPMDeviceModel::startRecord()
 				validRequest = true;
 
 			else if (cht->checked(EPMChannelTable::eVoltageColumn) == true)
+				validRequest = true;
+
+			else if (cht->checked(EPMChannelTable::ePowerColumn) == true)
 				validRequest = true;
 
 			emit recordState(_recording);
@@ -551,6 +642,35 @@ void EPMDeviceModel::startRecord()
 
 								if (voltageChannel.isNull() == false && voltageChannel->active())
 									_voltageChart->addLineSeries(voltageChannel);
+
+								// Power needs both channels of the pair sampled. Switch on
+								// whichever one the user left off; it is not plotted on its own
+								// chart because no series was added for it above.
+								if (_powerChart != Q_NULLPTR && currentChannel.isNull() == false && voltageChannel.isNull() == false &&
+									_powerSelections.value(wgt).contains(voltageChannel->channelHash()))
+								{
+									const quint32 iChannel = currentChannel->channel();
+									const quint32 vChannel = voltageChannel->channel();
+
+									if (iChannel < MAX_NUM_ADC_CHANNELS && vChannel < MAX_NUM_ADC_CHANNELS)
+									{
+										if (currentChannel->active() == false)
+										{
+											currentChannel->setActive(true);
+											_forcedChannels.append(currentChannel);
+										}
+
+										if (voltageChannel->active() == false)
+										{
+											voltageChannel->setActive(true);
+											_forcedChannels.append(voltageChannel);
+										}
+
+										_currentToVoltage.insert(iChannel, vChannel);
+										_powerVoltageChannels.insert(vChannel);
+										_powerChart->addLineSeries(voltageChannel);
+									}
+								}
 							}
 						}
 
@@ -621,6 +741,8 @@ void EPMDeviceModel::stopRecord()
 			if (cht != Q_NULLPTR)
 				cht->setEnabled(true);
 		}
+
+		restoreForcedChannels();
 
 		AppCore::writeToApplicationLog(QString("               End Time: %1\n") + QDateTime::currentDateTime().toString());
 
@@ -722,6 +844,7 @@ void EPMDeviceModel::onPlatformIndexChanged(int index)
 				if (wgtId == cbId)
 				{
 					EPMProject epmProject = _tableMap.value(wgt);
+					_powerSelections.remove(wgt);
 					bool status = loadPlatformFile(epmProject, absoluteFilePath);
 
 					if (status == true)

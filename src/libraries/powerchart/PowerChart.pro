@@ -72,6 +72,7 @@ SOURCES += \
 	LineSeriesModel.cpp \
 	LineSeriesModelLive.cpp \
 	PowerChart.cpp \
+	PowerChartLive.cpp \
 	VoltageChart.cpp \
 	VoltageChartLive.cpp
 
@@ -90,6 +91,7 @@ HEADERS += \
 	LineSeriesModel.h \
 	LineSeriesModelLive.h \
 	PowerChart.h \
+	PowerChartLive.h \
 	PowerChart_global.h \
 	VoltageChart.h \
 	VoltageChartLive.h
@@ -105,4 +107,3 @@ CONFIG(debug, debug|release) {
 } else {
 	LIBS += -L$$STATIC_LIBPATH -lqwt
 }
-

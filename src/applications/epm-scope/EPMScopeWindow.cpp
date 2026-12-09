@@ -49,6 +49,9 @@ EPMScopeWindow:: EPMScopeWindow(EPMScopePreferences* preferences, QWidget* paren
 	_voltageChart->setYTitle("Voltage (mV)");
 	_voltageChart->setYRange(0, 4);
 
+	_powerChart->setYTitle("Power (mW)");
+	_powerChart->setYRange(0, 10);
+
 	_splitter->setStretchFactor(1, 2);
 
 	on__addDeviceBtn_clicked();
@@ -65,6 +68,7 @@ EPMScopeWindow:: EPMScopeWindow(EPMScopePreferences* preferences, QWidget* paren
 
 	connect(_currentChart, &CurrentChartLive::hoveredCoordChange, showMessageWithTimeout);
 	connect(_voltageChart, &VoltageChartLive::hoveredCoordChange, showMessageWithTimeout);
+	connect(_powerChart, &PowerChartLive::hoveredCoordChange, showMessageWithTimeout);
 	connect(_plotUpdateTimer, &QTimer::timeout, this, & EPMScopeWindow::on_plotTimerTimeout);
 	connect(&_model, &EPMDeviceModel::scanDevices, this, &EPMScopeWindow::on__scanDevices_clicked);
 	connect(&_model, &EPMDeviceModel::recordState, this, &EPMScopeWindow::setupRecordState);
@@ -88,6 +92,7 @@ EPMScopeWindow:: EPMScopeWindow(EPMScopePreferences* preferences, QWidget* paren
 
 	_model.setCurrentChart(_currentChart);
 	_model.setVoltageChart(_voltageChart);
+	_model.setPowerChart(_powerChart);
 }
 
 EPMScopeWindow::~ EPMScopeWindow()
@@ -214,18 +219,22 @@ void  EPMScopeWindow::on_plotTimerTimeout()
 {
 	_currentChart->replot();
 	_voltageChart->replot();
+	_powerChart->replot();
 }
 
 void  EPMScopeWindow::setupActiveCharts()
 {
 	_currentChart->clearLineSeries();
 	_voltageChart->clearLineSeries();
+	_powerChart->clearLineSeries();
 
 	_currentChart->setDuration(_preferences->windowDuration());
 	_voltageChart->setDuration(_preferences->windowDuration());
+	_powerChart->setDuration(_preferences->windowDuration());
 
 	_currentChart->replot();
 	_voltageChart->replot();
+	_powerChart->replot();
 }
 
 void EPMScopeWindow::on__actionAbout_triggered()
@@ -381,6 +390,8 @@ void EPMScopeWindow::on__settingsBtn_clicked()
 		_currentChart->replot();
 		_voltageChart->setXRange(0, _preferences->windowDuration());
 		_voltageChart->replot();
+		_powerChart->setXRange(0, _preferences->windowDuration());
+		_powerChart->replot();
 	}
 }
 
