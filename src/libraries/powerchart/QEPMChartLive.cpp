@@ -73,6 +73,7 @@ QEPMChartLive::QEPMChartLive
 QEPMChartLive::~QEPMChartLive()
 {
 	_lineSeriesModel.clear();
+	_seriesByDeviceChannel.clear();
 
 	if (_plotGrid != Q_NULLPTR)
 	{
@@ -87,6 +88,7 @@ QEPMChartLive::~QEPMChartLive()
 void QEPMChartLive::clearLineSeries()
 {
 	_lineSeriesModel.clear();
+	_seriesByDeviceChannel.clear();
 
 	if (_plotGrid != Q_NULLPTR)
 	{
@@ -109,6 +111,34 @@ void QEPMChartLive::addLineSeries
 	LineModelEntryLive lineModelEntry = LineModelEntryLive(new _LineModelEntryLive(_ui->_plot, _duration, epmChannel));
 
 	_lineSeriesModel.addDataSeries(lineModelEntry);
+}
+
+void QEPMChartLive::addLineSeries
+(
+	EPMChannel epmChannel,
+	quint32 deviceSlot
+)
+{
+	if (epmChannel.isNull())
+		return;
+
+	LineModelEntryLive lineModelEntry = LineModelEntryLive(new _LineModelEntryLive(_ui->_plot, _duration, epmChannel));
+
+	// Slot 0 keeps the plain series hash so a single device behaves exactly as before.
+	// Other slots mix the slot into the key so a second board on the same config does
+	// not replace the first board's series.
+	uint key = lineModelEntry->seriesHash();
+	if (deviceSlot != 0)
+	{
+		key ^= (deviceSlot * 0x9E3779B9u);
+		if (key == 0)
+			key = deviceSlot;
+	}
+
+	_lineSeriesModel.addDataSeries(key, lineModelEntry);
+
+	const quint64 lookup = (static_cast<quint64>(deviceSlot) << 32) | lineModelEntry->channelNumber();
+	_seriesByDeviceChannel.insert(lookup, lineModelEntry);
 }
 
 void QEPMChartLive::setGraphBackground(const QColor &backgroundColor)
@@ -278,6 +308,25 @@ void QEPMChartLive::logSample
 	}
 }
 
+void QEPMChartLive::logSample
+(
+	quint32 deviceSlot,
+	uint channel,
+	double dbPhysical,
+	quint32 uRawTimestamp
+)
+{
+	const quint64 lookup = (static_cast<quint64>(deviceSlot) << 32) | channel;
+
+	LineModelEntryLive dataSeries = _seriesByDeviceChannel.value(lookup);
+	if (dataSeries.isNull() == false)
+	{
+		QPointF dataPoint(static_cast<double>(uRawTimestamp) / MICRO_PER_BASE, dbPhysical);
+
+		dataSeries->addDataPoint(dataPoint);
+	}
+}
+
 bool QEPMChartLive::eventFilter
 (
 		QObject* obj,
@@ -345,4 +394,3 @@ QPoint QEPMChartLive::transform(const QPointF& transformMe)
 {
 	return QPoint(_ui->_plot->transform(QwtPlot::xBottom, transformMe.x()), _ui->_plot->transform(QwtPlot::yLeft, transformMe.y()));
 }
-

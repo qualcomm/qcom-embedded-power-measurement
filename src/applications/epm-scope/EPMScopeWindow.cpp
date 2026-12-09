@@ -12,6 +12,7 @@
 // QCommon
 #include "AlpacaDefines.h"
 #include "AlpacaSettings.h"
+#include "AppCore.h"
 #include "ApplicationEnhancements.h"
 #include "Range.h"
 
@@ -46,8 +47,11 @@ EPMScopeWindow:: EPMScopeWindow(EPMScopePreferences* preferences, QWidget* paren
 	_currentChart->setYTitle("Current (mA)");
 	_currentChart->setYRange(-5, 5);
 
-	_voltageChart->setYTitle("Voltage (mV)");
+	_voltageChart->setYTitle("Voltage (V)");
 	_voltageChart->setYRange(0, 4);
+
+	_powerChart->setYTitle("Power (mW)");
+	_powerChart->setYRange(0, 10);
 
 	_splitter->setStretchFactor(1, 2);
 
@@ -65,6 +69,7 @@ EPMScopeWindow:: EPMScopeWindow(EPMScopePreferences* preferences, QWidget* paren
 
 	connect(_currentChart, &CurrentChartLive::hoveredCoordChange, showMessageWithTimeout);
 	connect(_voltageChart, &VoltageChartLive::hoveredCoordChange, showMessageWithTimeout);
+	connect(_powerChart, &PowerChartLive::hoveredCoordChange, showMessageWithTimeout);
 	connect(_plotUpdateTimer, &QTimer::timeout, this, & EPMScopeWindow::on_plotTimerTimeout);
 	connect(&_model, &EPMDeviceModel::scanDevices, this, &EPMScopeWindow::on__scanDevices_clicked);
 	connect(&_model, &EPMDeviceModel::recordState, this, &EPMScopeWindow::setupRecordState);
@@ -88,6 +93,7 @@ EPMScopeWindow:: EPMScopeWindow(EPMScopePreferences* preferences, QWidget* paren
 
 	_model.setCurrentChart(_currentChart);
 	_model.setVoltageChart(_voltageChart);
+	_model.setPowerChart(_powerChart);
 }
 
 EPMScopeWindow::~ EPMScopeWindow()
@@ -122,7 +128,9 @@ void  EPMScopeWindow::stopRecording()
 
 void  EPMScopeWindow::recordData(MicroEpmChannelData* channelData, quint32 sampleCount)
 {
-	_model.record(channelData, sampleCount);
+	// Devices now record through EPMDeviceModel's per-device recorders; this path is
+	// only reached if something still registers the window itself, so treat it as slot 0.
+	_model.record(0, channelData, sampleCount);
 }
 
 void  EPMScopeWindow::closeEvent(QCloseEvent* event)
@@ -169,6 +177,9 @@ void  EPMScopeWindow::setupRecordState(bool status)
 	}
 	else
 	{
+		// Also reached when the model aborts a recording that failed to start
+		_plotUpdateTimer->stop();
+
 		_recordBtn->setIcon(_recordIcon);
 		_recordBtn->setText("Record");
 		_settingsBtn->setEnabled(true);
@@ -188,8 +199,8 @@ void  EPMScopeWindow::on__recordBtn_clicked()
 {
 	if (_recording == false)
 	{
-		for (auto& device : _model.openedDevices())
-			device->setLiveRecorder(this);
+		// One recorder per device so samples from boards on the same config stay apart
+		_model.attachLiveRecorders();
 
 		_plotUpdateTimer->start(1000);
 		_elapsed.start();
@@ -200,8 +211,7 @@ void  EPMScopeWindow::on__recordBtn_clicked()
 	{
 		_plotUpdateTimer->stop();
 
-		for (auto& device : _model.openedDevices())
-			device->removeLiveRecorder();
+		_model.detachLiveRecorders();
 
 		_model.stopRecord();
 
@@ -214,18 +224,22 @@ void  EPMScopeWindow::on_plotTimerTimeout()
 {
 	_currentChart->replot();
 	_voltageChart->replot();
+	_powerChart->replot();
 }
 
 void  EPMScopeWindow::setupActiveCharts()
 {
 	_currentChart->clearLineSeries();
 	_voltageChart->clearLineSeries();
+	_powerChart->clearLineSeries();
 
 	_currentChart->setDuration(_preferences->windowDuration());
 	_voltageChart->setDuration(_preferences->windowDuration());
+	_powerChart->setDuration(_preferences->windowDuration());
 
 	_currentChart->replot();
 	_voltageChart->replot();
+	_powerChart->replot();
 }
 
 void EPMScopeWindow::on__actionAbout_triggered()
@@ -377,10 +391,15 @@ void EPMScopeWindow::on__settingsBtn_clicked()
 
 	if (preferences.exec() == QDialog::Accepted)
 	{
+		// Reopen the application log so a changed log folder takes effect.
+		AppCore::getAppCore()->setAppLogging(true);
+
 		_currentChart->setXRange(0, _preferences->windowDuration());
 		_currentChart->replot();
 		_voltageChart->setXRange(0, _preferences->windowDuration());
 		_voltageChart->replot();
+		_powerChart->setXRange(0, _preferences->windowDuration());
+		_powerChart->replot();
 	}
 }
 

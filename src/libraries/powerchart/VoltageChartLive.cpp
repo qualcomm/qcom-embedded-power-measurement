@@ -17,5 +17,6 @@ VoltageChartLive::VoltageChartLive
 
 QString VoltageChartLive::generateHoveredText(const QPointF &logicalValues)
 {
-	return QString("Time: %1 s, Voltage: %2 mV").arg(logicalValues.x(), 3).arg(logicalValues.y(), 3);
+	// Live voltage samples are scaled to volts before they are plotted (see EPMDeviceModel::record).
+	return QString("Time: %1 s, Voltage: %2 V").arg(static_cast<double>(logicalValues.x()), 0, 'f', 2).arg(static_cast<double>(logicalValues.y()), 0, 'f', 4);
 }

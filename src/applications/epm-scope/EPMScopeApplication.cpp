@@ -8,6 +8,7 @@
 #include "EPMScopeDefines.h"
 
 // QCommon
+#include "AppCore.h"
 #include "QuitAppEvent.h"
 
 QList<EPMScopeWindow*> EPMScopeApplication::_scopeWindows;
@@ -17,6 +18,10 @@ EPMScopeApplication:: EPMScopeApplication(int& argc, char** argv) :
 {
 	_preferences.setAppName(kAppName.toLatin1(), kAppVersion.toLatin1());
 	initialize(&_preferences);
+
+	// Always keep the application log open so Scope diagnostics (record start/stop,
+	// live data and power statistics, acquire thread stats) reach disk.
+	AppCore::getAppCore()->setAppLogging(true);
 }
 
 EPMScopeApplication* EPMScopeApplication::appInstance()
