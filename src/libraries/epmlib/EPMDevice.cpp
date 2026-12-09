@@ -1286,6 +1286,14 @@ void _EPMDevice::ParseSetMarkerTriggerResponse
 
 void _EPMDevice::setMarkerTrigger(bool enabled)
 {
+	// SET_MARKER_TRIGGER is only understood by newer firmware. Older firmware
+	// never answers it, which made every acquisition fail with !operationOkay
+	// even when the marker was not wanted. Only send the command once the
+	// marker has actually been enabled on this device; after that a disable
+	// is still sent so the firmware is switched back off.
+	if (enabled == false && _markerTriggerConfigured == false)
+		return;
+
 	_markerTrigEnabled       = enabled;
 	_markerTriggerConfigured = true;
 }

@@ -125,9 +125,13 @@ void EPMDeviceModel::logLiveStats(bool final)
 		QList<quint32> channels = _powerVoltageChannels.values();
 		std::sort(channels.begin(), channels.end());
 
+		// Log the inputs next to the product so P = I(mA) * V(V) can be checked from the log alone.
 		line += QStringLiteral(" lastP(mW):");
 		for (quint32 vChannel : channels)
-			line += QString(" ch%1=%2").arg(vChannel).arg(_lastPower[vChannel], 0, 'f', 3);
+			line += QString(" ch%1=%2 (I=%3 mA, V=%4 V)").arg(vChannel)
+				.arg(_lastPower[vChannel], 0, 'f', 3)
+				.arg(_lastCurrent[vChannel], 0, 'f', 4)
+				.arg(_lastVoltage[vChannel], 0, 'f', 4);
 	}
 
 	AppCore::writeToApplicationLogLine(line);
