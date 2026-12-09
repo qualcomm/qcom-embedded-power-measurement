@@ -12,6 +12,7 @@
 // QCommon
 #include "AlpacaDefines.h"
 #include "AlpacaSettings.h"
+#include "AppCore.h"
 #include "ApplicationEnhancements.h"
 #include "Range.h"
 
@@ -386,6 +387,9 @@ void EPMScopeWindow::on__settingsBtn_clicked()
 
 	if (preferences.exec() == QDialog::Accepted)
 	{
+		// Reopen the application log so a changed log folder takes effect.
+		AppCore::getAppCore()->setAppLogging(true);
+
 		_currentChart->setXRange(0, _preferences->windowDuration());
 		_currentChart->replot();
 		_voltageChart->setXRange(0, _preferences->windowDuration());
