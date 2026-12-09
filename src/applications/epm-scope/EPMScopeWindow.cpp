@@ -177,6 +177,9 @@ void  EPMScopeWindow::setupRecordState(bool status)
 	}
 	else
 	{
+		// Also reached when the model aborts a recording that failed to start
+		_plotUpdateTimer->stop();
+
 		_recordBtn->setIcon(_recordIcon);
 		_recordBtn->setText("Record");
 		_settingsBtn->setEnabled(true);

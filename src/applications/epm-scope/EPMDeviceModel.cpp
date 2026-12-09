@@ -733,6 +733,10 @@ void EPMDeviceModel::startRecord()
 	const QString timeStamp = createFilenameTimeStamp();
 	QSet<QString> usedFolders;
 
+	// Devices whose acquisition could not be started. Without this the window
+	// stayed in "Recording" with an empty chart and the reason was only in the log.
+	QStringList startFailures;
+
 	for (auto& wgt : _tableMap.keys())
 	{
 		int wgtId = wgt->property(kModelId).toInt();
@@ -846,7 +850,8 @@ void EPMDeviceModel::startRecord()
 							{
 								epmProject->setEPMDevice(device);
 								epmProject->setHardwareTrigger(_hwTrigEnabled);
-								epmProject->startAcquire();
+								if (epmProject->startAcquire() == false)
+									startFailures << QString("%1: %2").arg(device->getSerialNumber(), epmProject->lastError());
 							}
 							else
 							{
@@ -859,6 +864,7 @@ void EPMDeviceModel::startRecord()
 						catch (EPMException& epmException)
 						{
 							AppCore::writeToApplicationLog(QString("EPMException epmException: %1\n").arg(epmException.what()));
+							startFailures << QString("%1: %2").arg(device->getSerialNumber(), QString(epmException.what()));
 						}
 
 						break;
@@ -874,6 +880,24 @@ void EPMDeviceModel::startRecord()
 		_recording = false;
 
 		emit recordState(_recording);
+	}
+	else if (_recording && startFailures.isEmpty() == false)
+	{
+		AppCore::writeToApplicationLogLine(QString("Scope record start: FAILED on %1 device(s), recording stopped: %2")
+			.arg(startFailures.count()).arg(startFailures.join("; ")));
+
+		// Stop everything so the window returns to a consistent idle state
+		stopRecord();
+
+		QString text = QString("Recording could not be started on:\n\n%1").arg(startFailures.join("\n"));
+		if (_hwTrigEnabled)
+			text += "\n\n\"Marker measurements\" is enabled. The firmware on this EPM board may not support markers. "
+					"Untick \"Marker measurements\", close and reopen EPM Scope, then click Record again.";
+		else
+			text += "\n\nClose and reopen EPM Scope and try again. If it still fails, reconnect the EPM board.";
+		text += QString("\n\nDetails are in the application log:\n%1").arg(AppCore::getAppCore()->currentAppLog());
+
+		QMessageBox::warning(_currentChart->window(), "Recording Failed", text);
 	}
 }
 
