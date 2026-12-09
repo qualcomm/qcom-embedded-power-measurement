@@ -47,7 +47,7 @@ EPMScopeWindow:: EPMScopeWindow(EPMScopePreferences* preferences, QWidget* paren
 	_currentChart->setYTitle("Current (mA)");
 	_currentChart->setYRange(-5, 5);
 
-	_voltageChart->setYTitle("Voltage (mV)");
+	_voltageChart->setYTitle("Voltage (V)");
 	_voltageChart->setYRange(0, 4);
 
 	_powerChart->setYTitle("Power (mW)");
@@ -128,7 +128,9 @@ void  EPMScopeWindow::stopRecording()
 
 void  EPMScopeWindow::recordData(MicroEpmChannelData* channelData, quint32 sampleCount)
 {
-	_model.record(channelData, sampleCount);
+	// Devices now record through EPMDeviceModel's per-device recorders; this path is
+	// only reached if something still registers the window itself, so treat it as slot 0.
+	_model.record(0, channelData, sampleCount);
 }
 
 void  EPMScopeWindow::closeEvent(QCloseEvent* event)
@@ -194,8 +196,8 @@ void  EPMScopeWindow::on__recordBtn_clicked()
 {
 	if (_recording == false)
 	{
-		for (auto& device : _model.openedDevices())
-			device->setLiveRecorder(this);
+		// One recorder per device so samples from boards on the same config stay apart
+		_model.attachLiveRecorders();
 
 		_plotUpdateTimer->start(1000);
 		_elapsed.start();
@@ -206,8 +208,7 @@ void  EPMScopeWindow::on__recordBtn_clicked()
 	{
 		_plotUpdateTimer->stop();
 
-		for (auto& device : _model.openedDevices())
-			device->removeLiveRecorder();
+		_model.detachLiveRecorders();
 
 		_model.stopRecord();
 

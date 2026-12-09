@@ -10,6 +10,7 @@
 #include "EPMChannel.h"
 
 // Qt
+#include <QHash>
 #include <QMap>
 #include <QWidget>
 
@@ -34,6 +35,9 @@ public:
 
 	void setDuration(qreal seconds);
 	void addLineSeries(EPMChannel epmChannel);
+	// Live series for one device. Several devices on the same platform config share
+	// channel names and numbers, so the device slot keeps their series apart.
+	void addLineSeries(EPMChannel epmChannel, quint32 deviceSlot);
 
 	void setGraphBackground(const QColor& backgroundColor);
 
@@ -63,7 +67,8 @@ public:
 
 	void replot();
 
-	void logSample(uint seriesHash, double dbPhysical, quint32 uRawTimestamp);
+	void logSample(uint channel, double dbPhysical, quint32 uRawTimestamp);
+	void logSample(quint32 deviceSlot, uint channel, double dbPhysical, quint32 uRawTimestamp);
 
 signals:
 	void hoveredCoordChange(const QString& coordText);
@@ -77,6 +82,7 @@ protected:
 
 	Ui_QEPMChartLiveClass*	_ui{Q_NULLPTR};
 	LineSeriesModelLive			_lineSeriesModel;
+	QHash<quint64, LineModelEntryLive>	_seriesByDeviceChannel;	// (slot << 32 | channel) -> series
 	qreal						_duration{0.};
 	QwtPlotGrid*				_plotGrid{Q_NULLPTR};
 };

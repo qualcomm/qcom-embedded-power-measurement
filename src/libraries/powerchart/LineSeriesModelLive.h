@@ -33,6 +33,8 @@ public:
 	}
 
 	void addDataSeries(LineModelEntryLive saveMe);
+	// Store under an explicit key, so the same channel from two devices can coexist
+	void addDataSeries(uint key, LineModelEntryLive saveMe);
 	LineModelEntryLive getDataSeries(uint seriesHash);
 	LineModelEntryLive getDataSeriesByChannel(quint32 channelNumber);
 

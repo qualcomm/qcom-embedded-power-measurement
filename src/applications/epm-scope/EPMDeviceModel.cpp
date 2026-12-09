@@ -94,14 +94,48 @@ void EPMDeviceModel::setPowerChart(PowerChartLive *powerChart)
 	_powerChart = powerChart;
 }
 
+void DeviceLiveRecorder::recordData(MicroEpmChannelData* channelData, quint32 sampleCount)
+{
+	if (_model != Q_NULLPTR)
+		_model->record(_deviceSlot, channelData, sampleCount);
+}
+
+void EPMDeviceModel::attachLiveRecorders()
+{
+	// The previous recording has stopped, so its recorders are no longer referenced
+	_liveRecorders.clear();
+
+	quint32 slot{0};
+	for (auto& device : _openDevices)
+	{
+		if (device.isNull() == false)
+		{
+			QSharedPointer<DeviceLiveRecorder> recorder(new DeviceLiveRecorder(this, slot));
+			_liveRecorders.append(recorder);
+			device->setLiveRecorder(recorder.data());
+		}
+
+		slot++;
+	}
+}
+
+void EPMDeviceModel::detachLiveRecorders()
+{
+	for (auto& device : _openDevices)
+	{
+		if (device.isNull() == false)
+			device->removeLiveRecorder();
+	}
+}
+
 void EPMDeviceModel::resetPowerState()
 {
 	_currentToVoltage.clear();
 	_powerVoltageChannels.clear();
-	_lastCurrent.fill(0.0, MAX_NUM_ADC_CHANNELS);
-	_lastVoltage.fill(0.0, MAX_NUM_ADC_CHANNELS);
-	_lastPower.fill(0.0, MAX_NUM_ADC_CHANNELS);
-	_pairFresh.fill(0, MAX_NUM_ADC_CHANNELS);
+	_lastCurrent.clear();
+	_lastVoltage.clear();
+	_lastPower.clear();
+	_pairFresh.clear();
 }
 
 void EPMDeviceModel::resetLiveStats()
@@ -120,18 +154,23 @@ void EPMDeviceModel::logLiveStats(bool final)
 		.arg(stats.batches).arg(stats.current).arg(stats.voltage).arg(stats.other)
 		.arg(stats.invalid).arg(stats.dropped).arg(stats.power);
 
-	if (_powerVoltageChannels.isEmpty() == false && _lastPower.size() == MAX_NUM_ADC_CHANNELS)
+	if (_powerVoltageChannels.isEmpty() == false)
 	{
-		QList<quint32> channels = _powerVoltageChannels.values();
-		std::sort(channels.begin(), channels.end());
+		QList<quint64> keys = _powerVoltageChannels.values();
+		std::sort(keys.begin(), keys.end());
 
 		// Log the inputs next to the product so P = I(mA) * V(V) can be checked from the log alone.
 		line += QStringLiteral(" lastP(mW):");
-		for (quint32 vChannel : channels)
-			line += QString(" ch%1=%2 (I=%3 mA, V=%4 V)").arg(vChannel)
-				.arg(_lastPower[vChannel], 0, 'f', 3)
-				.arg(_lastCurrent[vChannel], 0, 'f', 4)
-				.arg(_lastVoltage[vChannel], 0, 'f', 4);
+		for (quint64 vKey : keys)
+		{
+			const quint32 slot = static_cast<quint32>(vKey >> 32);
+			const quint32 vChannel = static_cast<quint32>(vKey & 0xFFFFFFFFu);
+
+			line += QString(" dev%1/ch%2=%3 (I=%4 mA, V=%5 V)").arg(slot).arg(vChannel)
+				.arg(_lastPower.value(vKey), 0, 'f', 3)
+				.arg(_lastCurrent.value(vKey), 0, 'f', 4)
+				.arg(_lastVoltage.value(vKey), 0, 'f', 4);
+		}
 	}
 
 	AppCore::writeToApplicationLogLine(line);
@@ -150,6 +189,7 @@ void EPMDeviceModel::restoreForcedChannels()
 
 bool EPMDeviceModel::updatePower
 (
+	quint32 deviceSlot,
 	quint32 channelType,
 	quint32 channel,
 	double value,
@@ -159,26 +199,27 @@ bool EPMDeviceModel::updatePower
 	if (_powerChart == Q_NULLPTR || _powerVoltageChannels.isEmpty())
 		return false;
 
-	quint32 voltageChannel{0};
+	const quint64 key = powerKey(deviceSlot, channel);
+	quint64 voltageKey{0};
 
 	if (channelType == MICRO_EPM_CHANNEL_TYPE_CURRENT)
 	{
-		auto pair = _currentToVoltage.constFind(channel);
+		auto pair = _currentToVoltage.constFind(key);
 		if (pair == _currentToVoltage.constEnd())
 			return false;
 
-		voltageChannel = pair.value();
-		_lastCurrent[voltageChannel] = value;
-		_pairFresh[voltageChannel] |= 0x1;
+		voltageKey = pair.value();
+		_lastCurrent[voltageKey] = value;
+		_pairFresh[voltageKey] |= 0x1;
 	}
 	else if (channelType == MICRO_EPM_CHANNEL_TYPE_VOLTAGE)
 	{
-		if (_powerVoltageChannels.contains(channel) == false)
+		if (_powerVoltageChannels.contains(key) == false)
 			return false;
 
-		voltageChannel = channel;
-		_lastVoltage[voltageChannel] = value;
-		_pairFresh[voltageChannel] |= 0x2;
+		voltageKey = key;
+		_lastVoltage[voltageKey] = value;
+		_pairFresh[voltageKey] |= 0x2;
 	}
 	else
 	{
@@ -187,13 +228,13 @@ bool EPMDeviceModel::updatePower
 
 	// Current and voltage of a pair arrive as separate samples. Emit one power
 	// point once both have a fresh value: P(mW) = I(mA) * V(V).
-	if (_pairFresh[voltageChannel] == 0x3)
+	if (_pairFresh.value(voltageKey) == 0x3)
 	{
-		_pairFresh[voltageChannel] = 0;
+		_pairFresh[voltageKey] = 0;
 
-		const double power = _lastCurrent[voltageChannel] * _lastVoltage[voltageChannel];
-		_lastPower[voltageChannel] = power;
-		_powerChart->logSample(voltageChannel, power, timeStamp);
+		const double power = _lastCurrent.value(voltageKey) * _lastVoltage.value(voltageKey);
+		_lastPower[voltageKey] = power;
+		_powerChart->logSample(deviceSlot, static_cast<quint32>(voltageKey & 0xFFFFFFFFu), power, timeStamp);
 
 		return true;
 	}
@@ -560,7 +601,7 @@ void EPMDeviceModel::removeTableWidget(QWidget *wgt)
 	_powerSelections.remove(wgt);
 }
 
-void EPMDeviceModel::record(MicroEpmChannelData* channelData, quint32 sampleCount)
+void EPMDeviceModel::record(quint32 deviceSlot, MicroEpmChannelData* channelData, quint32 sampleCount)
 {
 	if (sampleCount > 0)
 	{
@@ -622,8 +663,8 @@ void EPMDeviceModel::record(MicroEpmChannelData* channelData, quint32 sampleCoun
 
 						if (channel < MAX_NUM_ADC_CHANNELS)
 						{
-							QEPMChartLive->logSample(channel, value, pSample->_timeStamp);
-							if (updatePower(pSample->_channelType, channel, value, pSample->_timeStamp))
+							QEPMChartLive->logSample(deviceSlot, channel, value, pSample->_timeStamp);
+							if (updatePower(deviceSlot, pSample->_channelType, channel, value, pSample->_timeStamp))
 								batch.power++;
 						}
 						else
@@ -725,6 +766,10 @@ void EPMDeviceModel::startRecord()
 					EPMDevice device = _layoutMap.value(hbl);
 					if (device.isNull() == false)
 					{
+						// Same slot numbering as attachLiveRecorders(): index in the opened device list
+						const int openIndex = _openDevices.indexOf(device);
+						const quint32 deviceSlot = openIndex < 0 ? 0u : static_cast<quint32>(openIndex);
+
 						const QString resultsFolder = uniqueResultsFolder(_preferences->defaultOutputPath(),
 							epmProject->target(), device->getSerialNumber(), timeStamp, usedFolders);
 
@@ -742,10 +787,10 @@ void EPMDeviceModel::startRecord()
 								epmProject->getChannelPair(channelIndex, currentChannel, voltageChannel);
 
 								if (currentChannel.isNull() == false && currentChannel->active())
-									_currentChart->addLineSeries(currentChannel);
+									_currentChart->addLineSeries(currentChannel, deviceSlot);
 
 								if (voltageChannel.isNull() == false && voltageChannel->active())
-									_voltageChart->addLineSeries(voltageChannel);
+									_voltageChart->addLineSeries(voltageChannel, deviceSlot);
 
 								// Power needs both channels of the pair sampled. Switch on
 								// whichever one the user left off; it is not plotted on its own
@@ -775,12 +820,13 @@ void EPMDeviceModel::startRecord()
 
 										{
 											QMutexLocker locker(&_statsMutex);
-											_currentToVoltage.insert(iChannel, vChannel);
-											_powerVoltageChannels.insert(vChannel);
+											_currentToVoltage.insert(powerKey(deviceSlot, iChannel), powerKey(deviceSlot, vChannel));
+											_powerVoltageChannels.insert(powerKey(deviceSlot, vChannel));
 										}
-										_powerChart->addLineSeries(voltageChannel);
+										_powerChart->addLineSeries(voltageChannel, deviceSlot);
 
-										AppCore::writeToApplicationLogLine(QString("Scope power pair: %1 i=%2%3 v=%4%5")
+										AppCore::writeToApplicationLogLine(QString("Scope power pair: dev%1 %2 i=%3%4 v=%5%6")
+											.arg(deviceSlot)
 											.arg(voltageChannel->channelName())
 											.arg(iChannel).arg(forceI ? QStringLiteral(" (forced on)") : QString())
 											.arg(vChannel).arg(forceV ? QStringLiteral(" (forced on)") : QString()));
