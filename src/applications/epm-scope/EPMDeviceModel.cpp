@@ -16,11 +16,15 @@
 #include <QDateTime>
 #include <QDir>
 #include <QMessageBox>
+#include <QMutexLocker>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QSet>
 
+#include <algorithm>
+
 const QByteArray kDefaultPropsTip(QByteArrayLiteral("Scan & select device to view properties"));
+const qint64 kLiveStatsIntervalMs(5000);
 const QByteArray kDefaultDeviceSelection(QByteArrayLiteral("<scan to update list>"));
 const QByteArray kDefaultPlatformSelection(QByteArrayLiteral("<choose configuration>"));
 const QByteArray kModelId(QByteArrayLiteral("Id"));
@@ -96,7 +100,37 @@ void EPMDeviceModel::resetPowerState()
 	_powerVoltageChannels.clear();
 	_lastCurrent.fill(0.0, MAX_NUM_ADC_CHANNELS);
 	_lastVoltage.fill(0.0, MAX_NUM_ADC_CHANNELS);
+	_lastPower.fill(0.0, MAX_NUM_ADC_CHANNELS);
 	_pairFresh.fill(0, MAX_NUM_ADC_CHANNELS);
+}
+
+void EPMDeviceModel::resetLiveStats()
+{
+	_statsTotal = LiveStats();
+	_statsInterval = LiveStats();
+	_statsTimer.start();
+}
+
+void EPMDeviceModel::logLiveStats(bool final)
+{
+	const LiveStats& stats = final ? _statsTotal : _statsInterval;
+
+	QString line = QString("Scope live %1: batches=%2 current=%3 voltage=%4 other=%5 invalid=%6 dropped=%7 power=%8")
+		.arg(final ? QStringLiteral("total") : QString("last %1 ms").arg(_statsTimer.elapsed()))
+		.arg(stats.batches).arg(stats.current).arg(stats.voltage).arg(stats.other)
+		.arg(stats.invalid).arg(stats.dropped).arg(stats.power);
+
+	if (_powerVoltageChannels.isEmpty() == false && _lastPower.size() == MAX_NUM_ADC_CHANNELS)
+	{
+		QList<quint32> channels = _powerVoltageChannels.values();
+		std::sort(channels.begin(), channels.end());
+
+		line += QStringLiteral(" lastP(mW):");
+		for (quint32 vChannel : channels)
+			line += QString(" ch%1=%2").arg(vChannel).arg(_lastPower[vChannel], 0, 'f', 3);
+	}
+
+	AppCore::writeToApplicationLogLine(line);
 }
 
 void EPMDeviceModel::restoreForcedChannels()
@@ -110,7 +144,7 @@ void EPMDeviceModel::restoreForcedChannels()
 	_forcedChannels.clear();
 }
 
-void EPMDeviceModel::updatePower
+bool EPMDeviceModel::updatePower
 (
 	quint32 channelType,
 	quint32 channel,
@@ -119,7 +153,7 @@ void EPMDeviceModel::updatePower
 )
 {
 	if (_powerChart == Q_NULLPTR || _powerVoltageChannels.isEmpty())
-		return;
+		return false;
 
 	quint32 voltageChannel{0};
 
@@ -127,7 +161,7 @@ void EPMDeviceModel::updatePower
 	{
 		auto pair = _currentToVoltage.constFind(channel);
 		if (pair == _currentToVoltage.constEnd())
-			return;
+			return false;
 
 		voltageChannel = pair.value();
 		_lastCurrent[voltageChannel] = value;
@@ -136,7 +170,7 @@ void EPMDeviceModel::updatePower
 	else if (channelType == MICRO_EPM_CHANNEL_TYPE_VOLTAGE)
 	{
 		if (_powerVoltageChannels.contains(channel) == false)
-			return;
+			return false;
 
 		voltageChannel = channel;
 		_lastVoltage[voltageChannel] = value;
@@ -144,7 +178,7 @@ void EPMDeviceModel::updatePower
 	}
 	else
 	{
-		return;
+		return false;
 	}
 
 	// Current and voltage of a pair arrive as separate samples. Emit one power
@@ -152,8 +186,15 @@ void EPMDeviceModel::updatePower
 	if (_pairFresh[voltageChannel] == 0x3)
 	{
 		_pairFresh[voltageChannel] = 0;
-		_powerChart->logSample(voltageChannel, _lastCurrent[voltageChannel] * _lastVoltage[voltageChannel], timeStamp);
+
+		const double power = _lastCurrent[voltageChannel] * _lastVoltage[voltageChannel];
+		_lastPower[voltageChannel] = power;
+		_powerChart->logSample(voltageChannel, power, timeStamp);
+
+		return true;
 	}
+
+	return false;
 }
 
 void EPMDeviceModel::updateDeviceModel()
@@ -521,11 +562,33 @@ void EPMDeviceModel::record(MicroEpmChannelData* channelData, quint32 sampleCoun
 	{
 		MicroEpmChannelData* pSample;
 
+		// One lock per batch; several devices can call this from their own acquire threads
+		QMutexLocker locker(&_statsMutex);
+
+		_statsTotal.batches++;
+		_statsInterval.batches++;
+
+		if (_statsTotal.batches == 1)
+			AppCore::writeToApplicationLogLine(QString("Scope live: first batch received, %1 samples").arg(sampleCount));
+
+		LiveStats batch;
+
 		for (auto uSampleIdx: range(sampleCount))
 		{
 			pSample = &channelData[uSampleIdx];
 
-			if (std::isinf(pSample->_physicalValue) == false)
+			if (pSample->_channelType == MICRO_EPM_CHANNEL_TYPE_CURRENT)
+				batch.current++;
+			else if (pSample->_channelType == MICRO_EPM_CHANNEL_TYPE_VOLTAGE)
+				batch.voltage++;
+			else
+				batch.other++;
+
+			if (std::isinf(pSample->_physicalValue) == true)
+			{
+				batch.invalid++;
+			}
+			else
 			{
 				double value = pSample->_physicalValue;
 
@@ -556,11 +619,37 @@ void EPMDeviceModel::record(MicroEpmChannelData* channelData, quint32 sampleCoun
 						if (channel < MAX_NUM_ADC_CHANNELS)
 						{
 							QEPMChartLive->logSample(channel, value, pSample->_timeStamp);
-							updatePower(pSample->_channelType, channel, value, pSample->_timeStamp);
+							if (updatePower(pSample->_channelType, channel, value, pSample->_timeStamp))
+								batch.power++;
 						}
+						else
+						{
+							batch.dropped++;
+						}
+					}
+					else
+					{
+						batch.dropped++;
 					}
 				}
 			}
+		}
+
+		for (LiveStats* stats : {&_statsTotal, &_statsInterval})
+		{
+			stats->current += batch.current;
+			stats->voltage += batch.voltage;
+			stats->other += batch.other;
+			stats->invalid += batch.invalid;
+			stats->dropped += batch.dropped;
+			stats->power += batch.power;
+		}
+
+		if (_statsTimer.isValid() && _statsTimer.elapsed() >= kLiveStatsIntervalMs)
+		{
+			logLiveStats(false);
+			_statsInterval = LiveStats();
+			_statsTimer.restart();
 		}
 	}
 }
@@ -582,8 +671,19 @@ void EPMDeviceModel::startRecord()
 
 	_recording = !_recording;
 
-	resetPowerState();
+	{
+		QMutexLocker locker(&_statsMutex);
+		resetPowerState();
+		resetLiveStats();
+	}
 	restoreForcedChannels();
+
+	AppCore::writeToApplicationLogLine(QString("Scope record start: tables=%1 layouts=%2 openedDevices=%3 powerChart=%4")
+		.arg(_tableMap.count()).arg(_layoutMap.count()).arg(_openDevices.count())
+		.arg(_powerChart != Q_NULLPTR ? QStringLiteral("yes") : QStringLiteral("no")));
+
+	if (_openDevices.isEmpty())
+		AppCore::writeToApplicationLogLine("Scope record start: WARNING no opened devices, no live data will arrive");
 
 	const QString timeStamp = createFilenameTimeStamp();
 	QSet<QString> usedFolders;
@@ -654,21 +754,37 @@ void EPMDeviceModel::startRecord()
 
 									if (iChannel < MAX_NUM_ADC_CHANNELS && vChannel < MAX_NUM_ADC_CHANNELS)
 									{
-										if (currentChannel->active() == false)
+										const bool forceI = currentChannel->active() == false;
+										const bool forceV = voltageChannel->active() == false;
+
+										if (forceI)
 										{
 											currentChannel->setActive(true);
 											_forcedChannels.append(currentChannel);
 										}
 
-										if (voltageChannel->active() == false)
+										if (forceV)
 										{
 											voltageChannel->setActive(true);
 											_forcedChannels.append(voltageChannel);
 										}
 
-										_currentToVoltage.insert(iChannel, vChannel);
-										_powerVoltageChannels.insert(vChannel);
+										{
+											QMutexLocker locker(&_statsMutex);
+											_currentToVoltage.insert(iChannel, vChannel);
+											_powerVoltageChannels.insert(vChannel);
+										}
 										_powerChart->addLineSeries(voltageChannel);
+
+										AppCore::writeToApplicationLogLine(QString("Scope power pair: %1 i=%2%3 v=%4%5")
+											.arg(voltageChannel->channelName())
+											.arg(iChannel).arg(forceI ? QStringLiteral(" (forced on)") : QString())
+											.arg(vChannel).arg(forceV ? QStringLiteral(" (forced on)") : QString()));
+									}
+									else
+									{
+										AppCore::writeToApplicationLogLine(QString("Scope power pair: %1 skipped, channel out of range i=%2 v=%3")
+											.arg(voltageChannel->channelName()).arg(iChannel).arg(vChannel));
 									}
 								}
 							}
@@ -742,7 +858,22 @@ void EPMDeviceModel::stopRecord()
 				cht->setEnabled(true);
 		}
 
+		const int forcedCount = _forcedChannels.count();
 		restoreForcedChannels();
+
+		{
+			QMutexLocker locker(&_statsMutex);
+			logLiveStats(true);
+
+			if (_statsTotal.batches == 0)
+				AppCore::writeToApplicationLogLine("Scope record stop: WARNING no live samples received from any device during this recording");
+			else if (_powerVoltageChannels.isEmpty() == false && _statsTotal.power == 0)
+				AppCore::writeToApplicationLogLine("Scope record stop: WARNING power was selected but no power points were computed");
+
+			_statsTimer.invalidate();
+		}
+
+		AppCore::writeToApplicationLogLine(QString("Scope record stop: restored %1 forced channel(s)").arg(forcedCount));
 
 		AppCore::writeToApplicationLog(QString("               End Time: %1\n") + QDateTime::currentDateTime().toString());
 

@@ -19,6 +19,7 @@
 
 // QT
 #include <QDateTime>
+#include <QElapsedTimer>
 #include <QThread>
 
 #define SPMV4_MAJOR_VERSION                (1)
@@ -1846,7 +1847,21 @@ void _EPMDevice::run()
 	uint32_t uNumEmpty;
 	uint32_t uSample;
 
+	// Acquire diagnostics, logged every kAcquireLogIntervalMs and at thread exit
+	const qint64 kAcquireLogIntervalMs{5000};
+	quint64 totalPolls{0}, totalSamples{0}, totalOverflow{0}, totalEmpty{0}, zeroPolls{0};
+	quint64 intervalPolls{0}, intervalSamples{0};
+	QElapsedTimer acquireTimer;
+	QElapsedTimer intervalTimer;
+	acquireTimer.start();
+	intervalTimer.start();
+
 	_threadExitCode = MICRO_EPM_SUCCESS;
+
+	log(QString("Acquire thread start: %1 live recorder=%2 udas recorder=%3")
+		.arg(getSerialNumber())
+		.arg(_liveRecorder ? QStringLiteral("yes") : QStringLiteral("no"))
+		.arg(_udasRecorder ? QStringLiteral("yes") : QStringLiteral("no")));
 
 	try
 	{
@@ -1877,6 +1892,26 @@ void _EPMDevice::run()
 			try
 			{
 				getBulkData(channelData, uMaxNumSamples, sampleCount, _version._maxPackets, uNumOverflow, uNumEmpty);
+
+				totalPolls++;
+				intervalPolls++;
+				totalSamples += sampleCount;
+				intervalSamples += sampleCount;
+				totalOverflow += uNumOverflow;
+				totalEmpty += uNumEmpty;
+				if (sampleCount == 0)
+					zeroPolls++;
+
+				if (intervalTimer.elapsed() >= kAcquireLogIntervalMs)
+				{
+					log(QString("Acquire %1: last %2 ms polls=%3 samples=%4, total polls=%5 samples=%6 zeroPolls=%7 overflow=%8 empty=%9")
+						.arg(getSerialNumber()).arg(intervalTimer.elapsed()).arg(intervalPolls).arg(intervalSamples)
+						.arg(totalPolls).arg(totalSamples).arg(zeroPolls).arg(totalOverflow).arg(totalEmpty));
+
+					intervalPolls = 0;
+					intervalSamples = 0;
+					intervalTimer.restart();
+				}
 
 				if (sampleCount > 0)
 				{
@@ -1923,11 +1958,13 @@ void _EPMDevice::run()
 			{
 				_acquiring = false;
 				_threadExitCode = error.epmError();
+				log(QString("Acquire %1: stopped on EPMException %2: %3").arg(getSerialNumber()).arg(error.epmError()).arg(error.what()));
 			}
 			catch (...)
 			{
 				_acquiring = false;
 				_threadExitCode = MICRO_EPM_ERROR;
+				log(QString("Acquire %1: stopped on unknown exception").arg(getSerialNumber()));
 			}
 		}
 	}
@@ -1935,7 +1972,15 @@ void _EPMDevice::run()
 	{
 		_acquiring = false;
 		_threadExitCode = error.epmError();
+		log(QString("Acquire %1: failed to start, EPMException %2: %3").arg(getSerialNumber()).arg(error.epmError()).arg(error.what()));
 	}
+
+	log(QString("Acquire thread exit: %1 after %2 ms, polls=%3 samples=%4 zeroPolls=%5 overflow=%6 empty=%7 exitCode=%8")
+		.arg(getSerialNumber()).arg(acquireTimer.elapsed()).arg(totalPolls).arg(totalSamples)
+		.arg(zeroPolls).arg(totalOverflow).arg(totalEmpty).arg(_threadExitCode));
+
+	if (totalPolls > 0 && totalSamples == 0)
+		log(QString("Acquire %1: WARNING device returned no samples during the whole acquisition").arg(getSerialNumber()));
 
 	try
 	{
@@ -1958,6 +2003,7 @@ void _EPMDevice::run()
 	{
 		_acquiring = false;
 		_threadExitCode = MICRO_EPM_ERROR;
+		log(QString("Acquire %1: exception while stopping recorders or disabling channels").arg(getSerialNumber()));
 	}
 
 	if (channelData)
