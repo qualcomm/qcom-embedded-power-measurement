@@ -21,10 +21,7 @@
 #include <QRegularExpression>
 #include <QSet>
 
-#include <algorithm>
-
 const QByteArray kDefaultPropsTip(QByteArrayLiteral("Scan & select device to view properties"));
-const qint64 kLiveStatsIntervalMs(5000);
 const QByteArray kDefaultDeviceSelection(QByteArrayLiteral("<scan to update list>"));
 const QByteArray kDefaultPlatformSelection(QByteArrayLiteral("<choose configuration>"));
 const QByteArray kModelId(QByteArrayLiteral("Id"));
@@ -134,46 +131,12 @@ void EPMDeviceModel::resetPowerState()
 	_powerVoltageChannels.clear();
 	_lastCurrent.clear();
 	_lastVoltage.clear();
-	_lastPower.clear();
 	_pairFresh.clear();
-}
 
-void EPMDeviceModel::resetLiveStats()
-{
-	_statsTotal = LiveStats();
-	_statsInterval = LiveStats();
-	_statsTimer.start();
-}
-
-void EPMDeviceModel::logLiveStats(bool final)
-{
-	const LiveStats& stats = final ? _statsTotal : _statsInterval;
-
-	QString line = QString("Scope live %1: batches=%2 current=%3 voltage=%4 other=%5 invalid=%6 dropped=%7 power=%8")
-		.arg(final ? QStringLiteral("total") : QString("last %1 ms").arg(_statsTimer.elapsed()))
-		.arg(stats.batches).arg(stats.current).arg(stats.voltage).arg(stats.other)
-		.arg(stats.invalid).arg(stats.dropped).arg(stats.power);
-
-	if (_powerVoltageChannels.isEmpty() == false)
-	{
-		QList<quint64> keys = _powerVoltageChannels.values();
-		std::sort(keys.begin(), keys.end());
-
-		// Log the inputs next to the product so P = I(mA) * V(V) can be checked from the log alone.
-		line += QStringLiteral(" lastP(mW):");
-		for (quint64 vKey : keys)
-		{
-			const quint32 slot = static_cast<quint32>(vKey >> 32);
-			const quint32 vChannel = static_cast<quint32>(vKey & 0xFFFFFFFFu);
-
-			line += QString(" dev%1/ch%2=%3 (I=%4 mA, V=%5 V)").arg(slot).arg(vChannel)
-				.arg(_lastPower.value(vKey), 0, 'f', 3)
-				.arg(_lastCurrent.value(vKey), 0, 'f', 4)
-				.arg(_lastVoltage.value(vKey), 0, 'f', 4);
-		}
-	}
-
-	AppCore::writeToApplicationLogLine(line);
+	_liveBatches = 0;
+	_liveCurrentSamples = 0;
+	_liveVoltageSamples = 0;
+	_livePowerPoints = 0;
 }
 
 void EPMDeviceModel::restoreForcedChannels()
@@ -233,7 +196,6 @@ bool EPMDeviceModel::updatePower
 		_pairFresh[voltageKey] = 0;
 
 		const double power = _lastCurrent.value(voltageKey) * _lastVoltage.value(voltageKey);
-		_lastPower[voltageKey] = power;
 		_powerChart->logSample(deviceSlot, static_cast<quint32>(voltageKey & 0xFFFFFFFFu), power, timeStamp);
 
 		return true;
@@ -608,32 +570,15 @@ void EPMDeviceModel::record(quint32 deviceSlot, MicroEpmChannelData* channelData
 		MicroEpmChannelData* pSample;
 
 		// One lock per batch; several devices can call this from their own acquire threads
-		QMutexLocker locker(&_statsMutex);
+		QMutexLocker locker(&_powerMutex);
 
-		_statsTotal.batches++;
-		_statsInterval.batches++;
-
-		if (_statsTotal.batches == 1)
-			AppCore::writeToApplicationLogLine(QString("Scope live: first batch received, %1 samples").arg(sampleCount));
-
-		LiveStats batch;
+		_liveBatches++;
 
 		for (auto uSampleIdx: range(sampleCount))
 		{
 			pSample = &channelData[uSampleIdx];
 
-			if (pSample->_channelType == MICRO_EPM_CHANNEL_TYPE_CURRENT)
-				batch.current++;
-			else if (pSample->_channelType == MICRO_EPM_CHANNEL_TYPE_VOLTAGE)
-				batch.voltage++;
-			else
-				batch.other++;
-
-			if (std::isinf(pSample->_physicalValue) == true)
-			{
-				batch.invalid++;
-			}
-			else
+			if (std::isinf(pSample->_physicalValue) == false)
 			{
 				double value = pSample->_physicalValue;
 
@@ -646,11 +591,13 @@ void EPMDeviceModel::record(quint32 deviceSlot, MicroEpmChannelData* channelData
 					{
 					case MICRO_EPM_CHANNEL_TYPE_CURRENT:
 						QEPMChartLive = _currentChart;
+						_liveCurrentSamples++;
 						break;
 
 					case MICRO_EPM_CHANNEL_TYPE_VOLTAGE:
 						QEPMChartLive = _voltageChart;
 						value /= 1000.0;
+						_liveVoltageSamples++;
 						break;
 
 					default:
@@ -665,36 +612,11 @@ void EPMDeviceModel::record(quint32 deviceSlot, MicroEpmChannelData* channelData
 						{
 							QEPMChartLive->logSample(deviceSlot, channel, value, pSample->_timeStamp);
 							if (updatePower(deviceSlot, pSample->_channelType, channel, value, pSample->_timeStamp))
-								batch.power++;
+								_livePowerPoints++;
 						}
-						else
-						{
-							batch.dropped++;
-						}
-					}
-					else
-					{
-						batch.dropped++;
 					}
 				}
 			}
-		}
-
-		for (LiveStats* stats : {&_statsTotal, &_statsInterval})
-		{
-			stats->current += batch.current;
-			stats->voltage += batch.voltage;
-			stats->other += batch.other;
-			stats->invalid += batch.invalid;
-			stats->dropped += batch.dropped;
-			stats->power += batch.power;
-		}
-
-		if (_statsTimer.isValid() && _statsTimer.elapsed() >= kLiveStatsIntervalMs)
-		{
-			logLiveStats(false);
-			_statsInterval = LiveStats();
-			_statsTimer.restart();
 		}
 	}
 }
@@ -717,9 +639,8 @@ void EPMDeviceModel::startRecord()
 	_recording = !_recording;
 
 	{
-		QMutexLocker locker(&_statsMutex);
+		QMutexLocker locker(&_powerMutex);
 		resetPowerState();
-		resetLiveStats();
 	}
 	restoreForcedChannels();
 
@@ -823,7 +744,7 @@ void EPMDeviceModel::startRecord()
 										}
 
 										{
-											QMutexLocker locker(&_statsMutex);
+											QMutexLocker locker(&_powerMutex);
 											_currentToVoltage.insert(powerKey(deviceSlot, iChannel), powerKey(deviceSlot, vChannel));
 											_powerVoltageChannels.insert(powerKey(deviceSlot, vChannel));
 										}
@@ -895,7 +816,10 @@ void EPMDeviceModel::startRecord()
 					"Untick \"Marker measurements\", close and reopen EPM Scope, then click Record again.";
 		else
 			text += "\n\nClose and reopen EPM Scope and try again. If it still fails, reconnect the EPM board.";
-		text += QString("\n\nDetails are in the application log:\n%1").arg(AppCore::getAppCore()->currentAppLog());
+		if (AppCore::getAppCore()->appLoggingActive())
+			text += QString("\n\nDetails are in the application log:\n%1").arg(AppCore::getAppCore()->currentAppLog());
+		else
+			text += "\n\nEnable Logging in Preferences to capture diagnostic details.";
 
 		QMessageBox::warning(_currentChart->window(), "Recording Failed", text);
 	}
@@ -936,15 +860,14 @@ void EPMDeviceModel::stopRecord()
 		restoreForcedChannels();
 
 		{
-			QMutexLocker locker(&_statsMutex);
-			logLiveStats(true);
+			QMutexLocker locker(&_powerMutex);
+			AppCore::writeToApplicationLogLine(QString("Scope record summary: batches=%1 current=%2 voltage=%3 power=%4")
+				.arg(_liveBatches).arg(_liveCurrentSamples).arg(_liveVoltageSamples).arg(_livePowerPoints));
 
-			if (_statsTotal.batches == 0)
+			if (_liveBatches == 0)
 				AppCore::writeToApplicationLogLine("Scope record stop: WARNING no live samples received from any device during this recording");
-			else if (_powerVoltageChannels.isEmpty() == false && _statsTotal.power == 0)
+			else if (_powerVoltageChannels.isEmpty() == false && _livePowerPoints == 0)
 				AppCore::writeToApplicationLogLine("Scope record stop: WARNING power was selected but no power points were computed");
-
-			_statsTimer.invalidate();
 		}
 
 		AppCore::writeToApplicationLogLine(QString("Scope record stop: restored %1 forced channel(s)").arg(forcedCount));

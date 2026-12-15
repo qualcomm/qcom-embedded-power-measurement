@@ -1855,14 +1855,10 @@ void _EPMDevice::run()
 	uint32_t uNumEmpty;
 	uint32_t uSample;
 
-	// Acquire diagnostics, logged every kAcquireLogIntervalMs and at thread exit
-	const qint64 kAcquireLogIntervalMs{5000};
+	// One-shot acquire diagnostics logged at thread start/exit and on failure
 	quint64 totalPolls{0}, totalSamples{0}, totalOverflow{0}, totalEmpty{0}, zeroPolls{0};
-	quint64 intervalPolls{0}, intervalSamples{0};
 	QElapsedTimer acquireTimer;
-	QElapsedTimer intervalTimer;
 	acquireTimer.start();
-	intervalTimer.start();
 
 	_threadExitCode = MICRO_EPM_SUCCESS;
 
@@ -1902,24 +1898,11 @@ void _EPMDevice::run()
 				getBulkData(channelData, uMaxNumSamples, sampleCount, _version._maxPackets, uNumOverflow, uNumEmpty);
 
 				totalPolls++;
-				intervalPolls++;
 				totalSamples += sampleCount;
-				intervalSamples += sampleCount;
 				totalOverflow += uNumOverflow;
 				totalEmpty += uNumEmpty;
 				if (sampleCount == 0)
 					zeroPolls++;
-
-				if (intervalTimer.elapsed() >= kAcquireLogIntervalMs)
-				{
-					log(QString("Acquire %1: last %2 ms polls=%3 samples=%4, total polls=%5 samples=%6 zeroPolls=%7 overflow=%8 empty=%9")
-						.arg(getSerialNumber()).arg(intervalTimer.elapsed()).arg(intervalPolls).arg(intervalSamples)
-						.arg(totalPolls).arg(totalSamples).arg(zeroPolls).arg(totalOverflow).arg(totalEmpty));
-
-					intervalPolls = 0;
-					intervalSamples = 0;
-					intervalTimer.restart();
-				}
 
 				if (sampleCount > 0)
 				{

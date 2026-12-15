@@ -391,8 +391,8 @@ void EPMScopeWindow::on__settingsBtn_clicked()
 
 	if (preferences.exec() == QDialog::Accepted)
 	{
-		// Reopen the application log so a changed log folder takes effect.
-		AppCore::getAppCore()->setAppLogging(true);
+		// Apply the logging preference and reopen the log if its folder changed.
+		AppCore::getAppCore()->setAppLogging(_preferences->loggingActive());
 
 		_currentChart->setXRange(0, _preferences->windowDuration());
 		_currentChart->replot();

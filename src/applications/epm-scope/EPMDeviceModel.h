@@ -20,7 +20,6 @@
 #include <EPMChannelTable.h>
 
 // Qt
-#include <QElapsedTimer>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QHash>
@@ -29,7 +28,6 @@
 #include <QSet>
 #include <QSharedPointer>
 #include <QTabWidget>
-#include <QVector>
 
 const QByteArray kTabIndex("TabIndex");
 
@@ -126,21 +124,6 @@ private:
 		return (static_cast<quint64>(deviceSlot) << 32) | channel;
 	}
 
-	// Live data diagnostics; caller must hold _statsMutex
-	void resetLiveStats();
-	void logLiveStats(bool final);
-
-	struct LiveStats
-	{
-		quint64 batches{0};
-		quint64 current{0};
-		quint64 voltage{0};
-		quint64 other{0};		// GPIO and any non I/V type
-		quint64 invalid{0};		// infinite physical value
-		quint64 dropped{0};		// channel number out of range or no chart
-		quint64 power{0};		// power points emitted
-	};
-
 	EPMDevices									_openDevices{Q_NULLPTR};
 	EPMDevices									_epmDevices;
 
@@ -178,12 +161,12 @@ private:
 	// Channels switched on only so power could be computed; switched back off on stop
 	QList<EPMChannel>							_forcedChannels;
 
-	// record() runs on each device's acquire thread; this guards the power state and stats
-	QMutex										_statsMutex;
-	QElapsedTimer								_statsTimer;
-	LiveStats									_statsTotal;
-	LiveStats									_statsInterval;
-	QHash<quint64, double>						_lastPower;			// mW, keyed by voltage channel key
+	// record() runs on each device's acquire thread; this guards the live power state and counters
+	QMutex										_powerMutex;
+	quint64										_liveBatches{0};
+	quint64										_liveCurrentSamples{0};
+	quint64										_liveVoltageSamples{0};
+	quint64										_livePowerPoints{0};
 };
 
 #endif // EPMDEVICEMODEL_H
