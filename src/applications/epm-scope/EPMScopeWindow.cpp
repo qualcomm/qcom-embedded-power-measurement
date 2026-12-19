@@ -44,13 +44,9 @@ EPMScopeWindow:: EPMScopeWindow(EPMScopePreferences* preferences, QWidget* paren
 
 	setWindowTitle(kAppName);
 
-	_currentChart->setYTitle("Current (mA)");
+	// Y titles are set by each Live chart's constructor
 	_currentChart->setYRange(-5, 5);
-
-	_voltageChart->setYTitle("Voltage (V)");
 	_voltageChart->setYRange(0, 4);
-
-	_powerChart->setYTitle("Power (mW)");
 	_powerChart->setYRange(0, 10);
 
 	_splitter->setStretchFactor(1, 2);
@@ -114,23 +110,6 @@ void  EPMScopeWindow::shutDown()
 	settings.endGroup();
 
 	EPMScopeApplication::removeScopeWindow(this);
-}
-
-bool  EPMScopeWindow::startRecording()
-{
-	return true;
-}
-
-void  EPMScopeWindow::stopRecording()
-{
-
-}
-
-void  EPMScopeWindow::recordData(MicroEpmChannelData* channelData, quint32 sampleCount)
-{
-	// Devices now record through EPMDeviceModel's per-device recorders; this path is
-	// only reached if something still registers the window itself, so treat it as slot 0.
-	_model.record(0, channelData, sampleCount);
 }
 
 void  EPMScopeWindow::closeEvent(QCloseEvent* event)
@@ -199,20 +178,17 @@ void  EPMScopeWindow::on__recordBtn_clicked()
 {
 	if (_recording == false)
 	{
-		// One recorder per device so samples from boards on the same config stay apart
-		_model.attachLiveRecorders();
-
 		_plotUpdateTimer->start(1000);
 		_elapsed.start();
 
+		// Validates the rail selection, attaches the per-device live recorders and starts acquisition
 		_model.startRecord();
 	}
 	else
 	{
 		_plotUpdateTimer->stop();
 
-		_model.detachLiveRecorders();
-
+		// Joins the acquire threads before the live recorders are detached and freed
 		_model.stopRecord();
 
 		AppCore::writeToApplicationLog(QString("           Elapsed Time: " + QString("%1 (milliseconds)\n\n").arg(_elapsed.elapsed())));
@@ -272,6 +248,11 @@ void EPMScopeWindow::on__actionContents_triggered()
 
 void EPMScopeWindow::on__actionQuit_triggered()
 {
+	// exit() skips closeEvent(), so stop a running recording here; otherwise the
+	// acquire threads keep running into the model while the window is destroyed.
+	if (_recording)
+		on__recordBtn_clicked();
+
 	QCoreApplication::instance()->exit();
 }
 

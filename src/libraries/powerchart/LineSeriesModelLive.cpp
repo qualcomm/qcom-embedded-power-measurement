@@ -64,7 +64,7 @@ void LineSeriesModelLive::addDataSeries
 
 void LineSeriesModelLive::addDataSeries
 (
-	uint key,
+	quint64 key,
 	LineModelEntryLive saveMe
 )
 {

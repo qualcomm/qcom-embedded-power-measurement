@@ -6,9 +6,6 @@
 #include "ui_EPMScopeWindow.h"
 #include "EPMDeviceModel.h"
 
-// libEPM
-#include "RecordingInferface.h"
-
 // Qt
 #include <QColor>
 #include <QElapsedTimer>
@@ -17,7 +14,6 @@
 
 class EPMScopeWindow :
 	public QMainWindow,
-	public RecordingInterface,
 	private Ui::EPMScopeWindowClass
 {
 	Q_OBJECT
@@ -27,11 +23,6 @@ public:
 	~EPMScopeWindow();
 
 	void shutDown();
-
-	// Recording Interface
-	bool startRecording();
-	void stopRecording();
-	void recordData(MicroEpmChannelData* channelData, quint32 sampleCount);
 
 protected:
 	void closeEvent(QCloseEvent* event);

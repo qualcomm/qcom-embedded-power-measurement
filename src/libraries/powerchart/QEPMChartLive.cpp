@@ -124,16 +124,10 @@ void QEPMChartLive::addLineSeries
 
 	LineModelEntryLive lineModelEntry = LineModelEntryLive(new _LineModelEntryLive(_ui->_plot, _duration, epmChannel));
 
-	// Slot 0 keeps the plain series hash so a single device behaves exactly as before.
-	// Other slots mix the slot into the key so a second board on the same config does
-	// not replace the first board's series.
-	uint key = lineModelEntry->seriesHash();
-	if (deviceSlot != 0)
-	{
-		key ^= (deviceSlot * 0x9E3779B9u);
-		if (key == 0)
-			key = deviceSlot;
-	}
+	// The slot goes in the upper 32 bits so a second board on the same config cannot
+	// replace the first board's series. Slot 0 keeps the plain series hash, so a single
+	// device behaves exactly as before.
+	const quint64 key = (static_cast<quint64>(deviceSlot) << 32) | lineModelEntry->seriesHash();
 
 	_lineSeriesModel.addDataSeries(key, lineModelEntry);
 

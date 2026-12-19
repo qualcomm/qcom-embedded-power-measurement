@@ -99,7 +99,9 @@ void DeviceLiveRecorder::recordData(MicroEpmChannelData* channelData, quint32 sa
 
 void EPMDeviceModel::attachLiveRecorders()
 {
-	// The previous recording has stopped, so its recorders are no longer referenced
+	// No acquisition is running here. Unhook the devices before the old recorders
+	// are freed so no device is ever left pointing at a deleted recorder.
+	detachLiveRecorders();
 	_liveRecorders.clear();
 
 	quint32 slot{0};
@@ -634,9 +636,8 @@ void EPMDeviceModel::startRecord()
 	 * 3. Set recording interface in device
 	 */
 
-	bool validRequest{false};
-
-	_recording = !_recording;
+	// Only called while idle, so set the state explicitly instead of toggling it
+	_recording = true;
 
 	{
 		QMutexLocker locker(&_powerMutex);
@@ -651,6 +652,38 @@ void EPMDeviceModel::startRecord()
 	if (_openDevices.isEmpty())
 		AppCore::writeToApplicationLogLine("Scope record start: WARNING no opened devices, no live data will arrive");
 
+	// Check the rail selection before anything is started. Acquisition starts even
+	// with no channel active, so checking afterwards left devices running.
+	bool validRequest{false};
+	for (auto& wgt : _tableMap.keys())
+	{
+		EPMChannelTable* cht = wgt->findChild<EPMChannelTable*>();
+		if (cht != Q_NULLPTR &&
+			(cht->checked(EPMChannelTable::eCurrentColumn) ||
+			 cht->checked(EPMChannelTable::eVoltageColumn) ||
+			 cht->checked(EPMChannelTable::ePowerColumn)))
+		{
+			validRequest = true;
+			break;
+		}
+	}
+
+	if (validRequest == false)
+	{
+		_recording = false;
+
+		QMessageBox::information(_currentChart->window(), "Invalid Selection", "At least one rail must be enabled.  Check a current or voltage checkbox and then click record.");
+
+		emit recordState(_recording);
+		return;
+	}
+
+	// One recorder per device so samples from boards on the same config stay apart
+	attachLiveRecorders();
+
+	// Clears the charts once, before the series of every device are added below
+	emit recordState(_recording);
+
 	const QString timeStamp = createFilenameTimeStamp();
 	QSet<QString> usedFolders;
 
@@ -662,7 +695,6 @@ void EPMDeviceModel::startRecord()
 	{
 		int wgtId = wgt->property(kModelId).toInt();
 		EPMProject epmProject = _tableMap.value(wgt);
-		EPMChannelTable* cht = wgt->findChild<EPMChannelTable*>();
 
 		AppCore::writeToApplicationLog(QString("Starting Acquisition: %1\n").arg(epmProject->target()));
 		AppCore::writeToApplicationLog(QString("   ") + QDateTime::currentDateTime().toString() + "\n");
@@ -670,144 +702,114 @@ void EPMDeviceModel::startRecord()
 		AppCore::writeToApplicationLog(QString("                 Description: %1\n").arg(epmProject->description()));
 		AppCore::writeToApplicationLog(QString("   Config File Channel Count: %1\n").arg(epmProject->channelCount()));
 
-		if (_recording)
+		for (auto& hbl : _layoutMap.keys())
 		{
-			if (cht->checked(EPMChannelTable::eCurrentColumn) == true)
-				validRequest = true;
-
-			else if (cht->checked(EPMChannelTable::eVoltageColumn) == true)
-				validRequest = true;
-
-			else if (cht->checked(EPMChannelTable::ePowerColumn) == true)
-				validRequest = true;
-
-			emit recordState(_recording);
-
-			for (auto& hbl : _layoutMap.keys())
+			int hblId = hbl->property(kModelId).toInt();
+			if (hblId == wgtId)
 			{
-				int hblId = hbl->property(kModelId).toInt();
-				if (hblId == wgtId)
+				EPMDevice device = _layoutMap.value(hbl);
+				if (device.isNull() == false)
 				{
-					EPMDevice device = _layoutMap.value(hbl);
-					if (device.isNull() == false)
+					// Same slot numbering as attachLiveRecorders(): index in the opened device list
+					const int openIndex = _openDevices.indexOf(device);
+					const quint32 deviceSlot = openIndex < 0 ? 0u : static_cast<quint32>(openIndex);
+
+					const QString resultsFolder = uniqueResultsFolder(_preferences->defaultOutputPath(),
+						epmProject->target(), device->getSerialNumber(), timeStamp, usedFolders);
+
+					epmProject->setTemporaryResultsDirectory(resultsFolder);
+					AppCore::writeToApplicationLog(QString("               Results Folder: %1\n").arg(resultsFolder));
+
+					// Only this device's project: each tab owns its own channels.
+					if (epmProject.isNull() == false)
 					{
-						// Same slot numbering as attachLiveRecorders(): index in the opened device list
-						const int openIndex = _openDevices.indexOf(device);
-						const quint32 deviceSlot = openIndex < 0 ? 0u : static_cast<quint32>(openIndex);
-
-						const QString resultsFolder = uniqueResultsFolder(_preferences->defaultOutputPath(),
-							epmProject->target(), device->getSerialNumber(), timeStamp, usedFolders);
-
-						epmProject->setTemporaryResultsDirectory(resultsFolder);
-						AppCore::writeToApplicationLog(QString("               Results Folder: %1\n").arg(resultsFolder));
-
-						// Only this device's project: each tab owns its own channels.
-						if (epmProject.isNull() == false)
+						quint32 channelCount = epmProject->channelCount();
+						for (auto channelIndex : range(channelCount))
 						{
-							quint32 channelCount = epmProject->channelCount();
-							for (auto channelIndex : range(channelCount))
+							EPMChannel currentChannel;
+							EPMChannel voltageChannel;
+							epmProject->getChannelPair(channelIndex, currentChannel, voltageChannel);
+
+							if (currentChannel.isNull() == false && currentChannel->active())
+								_currentChart->addLineSeries(currentChannel, deviceSlot);
+
+							if (voltageChannel.isNull() == false && voltageChannel->active())
+								_voltageChart->addLineSeries(voltageChannel, deviceSlot);
+
+							// Power needs both channels of the pair sampled. Switch on
+							// whichever one the user left off; it is not plotted on its own
+							// chart because no series was added for it above.
+							if (_powerChart != Q_NULLPTR && currentChannel.isNull() == false && voltageChannel.isNull() == false &&
+								_powerSelections.value(wgt).contains(voltageChannel->channelHash()))
 							{
-								EPMChannel currentChannel;
-								EPMChannel voltageChannel;
-								epmProject->getChannelPair(channelIndex, currentChannel, voltageChannel);
+								const quint32 iChannel = currentChannel->channel();
+								const quint32 vChannel = voltageChannel->channel();
 
-								if (currentChannel.isNull() == false && currentChannel->active())
-									_currentChart->addLineSeries(currentChannel, deviceSlot);
-
-								if (voltageChannel.isNull() == false && voltageChannel->active())
-									_voltageChart->addLineSeries(voltageChannel, deviceSlot);
-
-								// Power needs both channels of the pair sampled. Switch on
-								// whichever one the user left off; it is not plotted on its own
-								// chart because no series was added for it above.
-								if (_powerChart != Q_NULLPTR && currentChannel.isNull() == false && voltageChannel.isNull() == false &&
-									_powerSelections.value(wgt).contains(voltageChannel->channelHash()))
+								if (iChannel < MAX_NUM_ADC_CHANNELS && vChannel < MAX_NUM_ADC_CHANNELS)
 								{
-									const quint32 iChannel = currentChannel->channel();
-									const quint32 vChannel = voltageChannel->channel();
+									const bool forceI = currentChannel->active() == false;
+									const bool forceV = voltageChannel->active() == false;
 
-									if (iChannel < MAX_NUM_ADC_CHANNELS && vChannel < MAX_NUM_ADC_CHANNELS)
+									if (forceI)
 									{
-										const bool forceI = currentChannel->active() == false;
-										const bool forceV = voltageChannel->active() == false;
-
-										if (forceI)
-										{
-											currentChannel->setActive(true);
-											_forcedChannels.append(currentChannel);
-										}
-
-										if (forceV)
-										{
-											voltageChannel->setActive(true);
-											_forcedChannels.append(voltageChannel);
-										}
-
-										{
-											QMutexLocker locker(&_powerMutex);
-											_currentToVoltage.insert(powerKey(deviceSlot, iChannel), powerKey(deviceSlot, vChannel));
-											_powerVoltageChannels.insert(powerKey(deviceSlot, vChannel));
-										}
-										_powerChart->addLineSeries(voltageChannel, deviceSlot);
-
-										AppCore::writeToApplicationLogLine(QString("Scope power pair: dev%1 %2 i=%3%4 v=%5%6")
-											.arg(deviceSlot)
-											.arg(voltageChannel->channelName())
-											.arg(iChannel).arg(forceI ? QStringLiteral(" (forced on)") : QString())
-											.arg(vChannel).arg(forceV ? QStringLiteral(" (forced on)") : QString()));
+										currentChannel->setActive(true);
+										_forcedChannels.append(currentChannel);
 									}
-									else
+
+									if (forceV)
 									{
-										AppCore::writeToApplicationLogLine(QString("Scope power pair: %1 skipped, channel out of range i=%2 v=%3")
-											.arg(voltageChannel->channelName()).arg(iChannel).arg(vChannel));
+										voltageChannel->setActive(true);
+										_forcedChannels.append(voltageChannel);
 									}
+
+									{
+										QMutexLocker locker(&_powerMutex);
+										_currentToVoltage.insert(powerKey(deviceSlot, iChannel), powerKey(deviceSlot, vChannel));
+										_powerVoltageChannels.insert(powerKey(deviceSlot, vChannel));
+									}
+									_powerChart->addLineSeries(voltageChannel, deviceSlot);
+
+									AppCore::writeToApplicationLogLine(QString("Scope power pair: dev%1 %2 i=%3%4 v=%5%6")
+										.arg(deviceSlot)
+										.arg(voltageChannel->channelName())
+										.arg(iChannel).arg(forceI ? QStringLiteral(" (forced on)") : QString())
+										.arg(vChannel).arg(forceV ? QStringLiteral(" (forced on)") : QString()));
+								}
+								else
+								{
+									AppCore::writeToApplicationLogLine(QString("Scope power pair: %1 skipped, channel out of range i=%2 v=%3")
+										.arg(voltageChannel->channelName()).arg(iChannel).arg(vChannel));
 								}
 							}
 						}
-
-						try
-						{
-							if (_tableMap.count() > 0)
-							{
-								epmProject->setEPMDevice(device);
-								epmProject->setHardwareTrigger(_hwTrigEnabled);
-								if (epmProject->startAcquire() == false)
-									startFailures << QString("%1: %2").arg(device->getSerialNumber(), epmProject->lastError());
-							}
-							else
-							{
-								QMessageBox::information(_currentChart->window(), "Invalid Selection", "At least one rail must be enabled.  Check a current or voltage checkbox and then click record.");
-								_recording = false;
-
-								emit recordState(_recording);
-							}
-						}
-						catch (EPMException& epmException)
-						{
-							AppCore::writeToApplicationLog(QString("EPMException epmException: %1\n").arg(epmException.what()));
-							startFailures << QString("%1: %2").arg(device->getSerialNumber(), QString(epmException.what()));
-						}
-
-						break;
 					}
+
+					try
+					{
+						epmProject->setEPMDevice(device);
+						epmProject->setHardwareTrigger(_hwTrigEnabled);
+						if (epmProject->startAcquire() == false)
+							startFailures << QString("%1: %2").arg(device->getSerialNumber(), epmProject->lastError());
+					}
+					catch (EPMException& epmException)
+					{
+						AppCore::writeToApplicationLog(QString("EPMException epmException: %1\n").arg(epmException.what()));
+						startFailures << QString("%1: %2").arg(device->getSerialNumber(), QString(epmException.what()));
+					}
+
+					break;
 				}
 			}
 		}
 	}
 
-	if (validRequest == false)
-	{
-		QMessageBox::information(_currentChart->window(), "Invalid Selection", "At least one rail must be enabled.  Check a current or voltage checkbox and then click record.");
-		_recording = false;
-
-		emit recordState(_recording);
-	}
-	else if (_recording && startFailures.isEmpty() == false)
+	if (startFailures.isEmpty() == false)
 	{
 		AppCore::writeToApplicationLogLine(QString("Scope record start: FAILED on %1 device(s), recording stopped: %2")
 			.arg(startFailures.count()).arg(startFailures.join("; ")));
 
-		// Stop everything so the window returns to a consistent idle state
+		// _recording is still true here, so stopRecord() stops every device that did
+		// start, joins their acquire threads and detaches the live recorders.
 		stopRecord();
 
 		QString text = QString("Recording could not be started on:\n\n%1").arg(startFailures.join("\n"));
@@ -846,8 +848,21 @@ void EPMDeviceModel::stopRecord()
 					EPMDevice device = _layoutMap.value(hbl);
 					if (device.isNull() == false)
 					{
-						epmProject->stopAcquire();
-						AppCore::writeToApplicationLog(QString("   Acquisition Finished: %1\n").arg(epmProject->target()));
+						// A device that failed to start or was unplugged can throw here.
+						// Keep going so every other acquire thread is still joined.
+						try
+						{
+							epmProject->stopAcquire();
+							AppCore::writeToApplicationLog(QString("   Acquisition Finished: %1\n").arg(epmProject->target()));
+						}
+						catch (EPMException& epmException)
+						{
+							AppCore::writeToApplicationLogLine(QString("Scope record stop: %1: %2").arg(epmProject->target()).arg(epmException.what()));
+						}
+						catch (...)
+						{
+							AppCore::writeToApplicationLogLine(QString("Scope record stop: %1: stop failed").arg(epmProject->target()));
+						}
 					}
 				}
 			}
@@ -855,6 +870,11 @@ void EPMDeviceModel::stopRecord()
 			if (cht != Q_NULLPTR)
 				cht->setEnabled(true);
 		}
+
+		// Every acquire thread was joined above (stopAcquire() ends in QThread::wait()),
+		// so no device can still be reading its live recorder pointer.
+		detachLiveRecorders();
+		_liveRecorders.clear();
 
 		const int forcedCount = _forcedChannels.count();
 		restoreForcedChannels();

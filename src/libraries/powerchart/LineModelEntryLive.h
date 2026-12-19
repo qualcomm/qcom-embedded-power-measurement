@@ -56,7 +56,8 @@ private:
 };
 
 typedef QSharedPointer<_LineModelEntryLive> LineModelEntryLive;
-typedef QMap<uint, LineModelEntryLive> LineModelEntryLiveMap;
+// Keyed by (device slot << 32) | series hash so the same channel from two devices never collides
+typedef QMap<quint64, LineModelEntryLive> LineModelEntryLiveMap;
 typedef LineModelEntryLiveMap::iterator LineModelEntryLiveMapIter;
 
 #endif // LINEMODELENTRYLIVE_H

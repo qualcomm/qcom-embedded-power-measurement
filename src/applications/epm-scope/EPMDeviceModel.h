@@ -35,6 +35,12 @@ class EPMDeviceModel;
 
 // Live recorder for one opened device. recordData() carries no device identity,
 // so each device gets its own adapter that tags its samples with a device slot.
+//
+// Lifetime: recordData() is only called from the device's acquire thread.
+// EPMDeviceModel::stopRecord() joins every acquire thread (stopAcquire() ends in
+// QThread::wait()) before it detaches and frees these recorders, so _model is
+// always valid while a call can be in flight. A QPointer would not add safety
+// here because it is not thread safe across concurrent access.
 class DeviceLiveRecorder :
 	public RecordingInterface
 {
@@ -155,7 +161,7 @@ private:
 	QHash<quint64, double>						_lastVoltage;		// V, keyed by voltage channel key
 	QHash<quint64, quint8>						_pairFresh;			// bit 0: new current, bit 1: new voltage
 
-	// One live recorder per opened device; kept alive until the next recording starts
+	// One live recorder per opened device; freed in stopRecord() after the acquire threads are joined
 	QList<QSharedPointer<DeviceLiveRecorder>>	_liveRecorders;
 
 	// Channels switched on only so power could be computed; switched back off on stop
