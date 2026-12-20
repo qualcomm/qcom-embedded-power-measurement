@@ -9,9 +9,11 @@
 // EPMLib
 #include "EPMDevice.h"
 #include "EPMProject.h"
+#include "RecordingInferface.h"
 
 // PowerChart
 #include "CurrentChartLive.h"
+#include "PowerChartLive.h"
 #include "VoltageChartLive.h"
 
 // UILib
@@ -20,10 +22,43 @@
 // Qt
 #include <QGroupBox>
 #include <QHBoxLayout>
+#include <QHash>
 #include <QIcon>
+#include <QMutex>
+#include <QSet>
+#include <QSharedPointer>
 #include <QTabWidget>
 
 const QByteArray kTabIndex("TabIndex");
+
+class EPMDeviceModel;
+
+// Live recorder for one opened device. recordData() carries no device identity,
+// so each device gets its own adapter that tags its samples with a device slot.
+//
+// Lifetime: recordData() is only called from the device's acquire thread.
+// EPMDeviceModel::stopRecord() joins every acquire thread (stopAcquire() ends in
+// QThread::wait()) before it detaches and frees these recorders, so _model is
+// always valid while a call can be in flight. A QPointer would not add safety
+// here because it is not thread safe across concurrent access.
+class DeviceLiveRecorder :
+	public RecordingInterface
+{
+public:
+	DeviceLiveRecorder(EPMDeviceModel* model, quint32 deviceSlot) :
+		_model(model),
+		_deviceSlot(deviceSlot)
+	{
+	}
+
+	bool startRecording() override { return true; }
+	void stopRecording() override {}
+	void recordData(MicroEpmChannelData* channelData, quint32 sampleCount) override;
+
+private:
+	EPMDeviceModel*		_model{Q_NULLPTR};
+	quint32				_deviceSlot{0};
+};
 
 class EPMDeviceModel : public QObject
 {
@@ -34,6 +69,7 @@ public:
 
 	void setCurrentChart(CurrentChartLive* currChart);
 	void setVoltageChart(VoltageChartLive* voltChart);
+	void setPowerChart(PowerChartLive* powerChart);
 
 	void updateDeviceModel();
 	quint8 deviceCount();
@@ -54,7 +90,11 @@ public:
 	void setTableWidget(QWidget* wgt, EPMProject epmProject);
 	void removeTableWidget(QWidget* wgt);
 
-	void record(MicroEpmChannelData *channelData, quint32 sampleCount);
+	void record(quint32 deviceSlot, MicroEpmChannelData *channelData, quint32 sampleCount);
+
+	// Point each opened device at its own live recorder (slot = index in openedDevices())
+	void attachLiveRecorders();
+	void detachLiveRecorders();
 
 	void startRecord();
 	void stopRecord();
@@ -81,6 +121,15 @@ private:
 	QHBoxLayout* createLayout(QGroupBox *parent);
 	QWidget* createTable(QTabWidget *parent);
 
+	void resetPowerState();
+	void restoreForcedChannels();
+	bool updatePower(quint32 deviceSlot, quint32 channelType, quint32 channel, double value, quint32 timeStamp);
+
+	static quint64 powerKey(quint32 deviceSlot, quint32 channel)
+	{
+		return (static_cast<quint64>(deviceSlot) << 32) | channel;
+	}
+
 	EPMDevices									_openDevices{Q_NULLPTR};
 	EPMDevices									_epmDevices;
 
@@ -99,6 +148,31 @@ private:
 
 	CurrentChartLive*							_currentChart{Q_NULLPTR};
 	VoltageChartLive*							_voltageChart{Q_NULLPTR};
+	PowerChartLive*								_powerChart{Q_NULLPTR};
+
+	// Power selection per channel table, keyed by the voltage channel hash of each pair
+	QHash<QWidget*, QSet<HashType>>				_powerSelections;
+
+	// Live power, keyed by powerKey(device slot, channel) so boards on the same config do not mix:
+	// current channel key -> paired voltage channel key
+	QHash<quint64, quint64>						_currentToVoltage;
+	QSet<quint64>								_powerVoltageChannels;
+	QHash<quint64, double>						_lastCurrent;		// mA, keyed by voltage channel key
+	QHash<quint64, double>						_lastVoltage;		// V, keyed by voltage channel key
+	QHash<quint64, quint8>						_pairFresh;			// bit 0: new current, bit 1: new voltage
+
+	// One live recorder per opened device; freed in stopRecord() after the acquire threads are joined
+	QList<QSharedPointer<DeviceLiveRecorder>>	_liveRecorders;
+
+	// Channels switched on only so power could be computed; switched back off on stop
+	QList<EPMChannel>							_forcedChannels;
+
+	// record() runs on each device's acquire thread; this guards the live power state and counters
+	QMutex										_powerMutex;
+	quint64										_liveBatches{0};
+	quint64										_liveCurrentSamples{0};
+	quint64										_liveVoltageSamples{0};
+	quint64										_livePowerPoints{0};
 };
 
 #endif // EPMDEVICEMODEL_H
