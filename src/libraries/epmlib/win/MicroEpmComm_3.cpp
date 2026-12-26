@@ -330,7 +330,7 @@ MicroEpmError MicroEpmComm_3_Connect(MicroEpmCommGlblCtxtType *pCommGlblCtxt)
                 goto exit;
             }
 
-            /* Now we intiailize the winUSB handle */
+            /* Now we initialize the winUSB handle */
             bResult = WinUsb_Initialize(gComm_3_DevCtxt[uNumConnected].hDeviceHandle,
                                         &(gComm_3_DevCtxt[uNumConnected].hWinUsbHandle));
             if (bResult == FALSE) {
