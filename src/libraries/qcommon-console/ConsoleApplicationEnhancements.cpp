@@ -285,7 +285,7 @@ QString expandPath(const QString &filePath)
 #ifdef Q_OS_LINUX
 	// On Linux machines, QDir::homePath() is returned as / if $HOME is not set.
 	// Alpaca applications work fine as they are triggered from the shell which has $HOME set.
-	// On implementations which does not involve script execution from shell, the expandPath API may return invalid path.
+	// On implementations which do not involve script execution from shell, the expandPath API may return invalid path.
 
 	if (result.startsWith("~"))
 	{

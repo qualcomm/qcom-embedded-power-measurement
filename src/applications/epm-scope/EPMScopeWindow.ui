@@ -236,23 +236,54 @@
            </spacer>
           </item>
           <item>
-           <widget class="CurrentChartLive" name="_currentChart" native="true">
-            <property name="sizePolicy">
-             <sizepolicy hsizetype="Expanding" vsizetype="Preferred">
-              <horstretch>0</horstretch>
-              <verstretch>0</verstretch>
-             </sizepolicy>
+           <widget class="QTabWidget" name="_chartTabWidget">
+            <property name="currentIndex">
+             <number>0</number>
             </property>
-           </widget>
-          </item>
-          <item>
-           <widget class="VoltageChartLive" name="_voltageChart" native="true">
-            <property name="sizePolicy">
-             <sizepolicy hsizetype="Expanding" vsizetype="Preferred">
-              <horstretch>0</horstretch>
-              <verstretch>0</verstretch>
-             </sizepolicy>
-            </property>
+            <widget class="QWidget" name="_currentAndVoltageTab">
+             <attribute name="title">
+              <string>Current And Voltage</string>
+             </attribute>
+             <layout class="QVBoxLayout" name="_currentAndVoltageLayout">
+              <item>
+               <widget class="CurrentChartLive" name="_currentChart" native="true">
+                <property name="sizePolicy">
+                 <sizepolicy hsizetype="Expanding" vsizetype="Preferred">
+                  <horstretch>0</horstretch>
+                  <verstretch>0</verstretch>
+                 </sizepolicy>
+                </property>
+               </widget>
+              </item>
+              <item>
+               <widget class="VoltageChartLive" name="_voltageChart" native="true">
+                <property name="sizePolicy">
+                 <sizepolicy hsizetype="Expanding" vsizetype="Preferred">
+                  <horstretch>0</horstretch>
+                  <verstretch>0</verstretch>
+                 </sizepolicy>
+                </property>
+               </widget>
+              </item>
+             </layout>
+            </widget>
+            <widget class="QWidget" name="_powerTab">
+             <attribute name="title">
+              <string>Power</string>
+             </attribute>
+             <layout class="QVBoxLayout" name="_powerLayout">
+              <item>
+               <widget class="PowerChartLive" name="_powerChart" native="true">
+                <property name="sizePolicy">
+                 <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+                  <horstretch>0</horstretch>
+                  <verstretch>0</verstretch>
+                 </sizepolicy>
+                </property>
+               </widget>
+              </item>
+             </layout>
+            </widget>
            </widget>
           </item>
          </layout>
@@ -339,6 +370,12 @@
    <class>CurrentChartLive</class>
    <extends>QWidget</extends>
    <header location="global">CurrentChartLive.h</header>
+   <container>1</container>
+  </customwidget>
+  <customwidget>
+   <class>PowerChartLive</class>
+   <extends>QWidget</extends>
+   <header location="global">PowerChartLive.h</header>
    <container>1</container>
   </customwidget>
   <customwidget>

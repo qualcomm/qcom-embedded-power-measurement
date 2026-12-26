@@ -62,6 +62,18 @@ void LineSeriesModelLive::addDataSeries
 	}
 }
 
+void LineSeriesModelLive::addDataSeries
+(
+	quint64 key,
+	LineModelEntryLive saveMe
+)
+{
+	if (key != 0 && saveMe.isNull() == false)
+	{
+		_lineModelEntries[key] = saveMe;
+	}
+}
+
 LineModelEntryLive LineSeriesModelLive::getDataSeries
 (
 	uint seriesHash

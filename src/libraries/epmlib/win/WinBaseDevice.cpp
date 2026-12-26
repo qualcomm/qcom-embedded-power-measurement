@@ -36,7 +36,7 @@ void _WinBaseDevice::open()
 			throw epmException;
 		}
 
-		/* Now we intiailize the winUSB handle */
+		/* Now we initialize the winUSB handle */
 		BOOL result = WinUsb_Initialize(_deviceHandle, &_winUsbHandle);
 		if (result == FALSE)
 		{

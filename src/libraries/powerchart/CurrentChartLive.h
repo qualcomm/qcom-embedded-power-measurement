@@ -16,7 +16,7 @@ public:
 	CurrentChartLive(QWidget* parent = Q_NULLPTR);
 
 protected:
-	virtual QString generateHoveredText(const QPointF& logicalValues);
+	QString generateHoveredText(const QPointF& logicalValues) override;
 };
 
 #endif // CURRENTCHARTLIVE_H
