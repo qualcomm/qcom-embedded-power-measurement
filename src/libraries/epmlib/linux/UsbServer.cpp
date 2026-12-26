@@ -96,7 +96,7 @@ const QString& deviceKey
    }
    catch (...)
    {
-      qCritical() << "Exception Occured.";
+      qCritical() << "Exception Occurred.";
    }
 
    //emit DeviceRemoved(deviceKey); 
@@ -200,7 +200,7 @@ const QString& deviceKey
    }
    catch (...)
    {
-      qCritical() << "Exception Occured.";
+      qCritical() << "Exception Occurred.";
    }
    return result;
 }
@@ -226,7 +226,7 @@ quint16 productID
 
 const Char* kUdevWriterScript = "udev-writer.sh";
 
-// Linux 2.6 and greater used udev for access control.  This takes an admin priviledge.
+// Linux 2.6 and greater used udev for access control.  This takes an admin privilege.
 bool UsbServer::InstallLinuxDriver
 (
 quint32 vendorID
